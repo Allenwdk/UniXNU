@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import tempfile
 from pathlib import Path
@@ -82,14 +83,14 @@ def check_native_root(kernel, arguments, vmm_present=False):
             values.setdefault(key, []).append(value)
     if '1' not in values.get('native-ufs-root', []):
         return
-    if values.get('pmgr') != ['2']:
-        raise Error('native UFS root boot needs exactly one pmgr=2; the unchanged target AMFI otherwise panics with No PMGR')
+    if values.get('pmgr', values.get('sheng-pmgr')) != ['2']:
+        raise Error('native UFS root boot needs exactly one pmgr=2 (or sheng-pmgr=2); the unchanged target AMFI otherwise panics with No PMGR')
     symbols = run([tool('llvm-nm', 'brew install llvm'), '--defined-only', kernel], capture=True)
     if not any(line.split()[-1:] == ['_sheng_pmgr_run'] for line in symbols.splitlines()):
         raise Error('the native UFS root kernel lacks the linked sheng PMGR integration')
 
 
-def write_volume(stage, image, label, size_mib):
+def write_volume(stage, image, label, size_mib, cluster_sectors=None):
     """Publish only a FAT volume whose complete file set was accepted by mtools."""
     for tool_name in ('mformat', 'mcopy'):
         tool(tool_name, 'brew install mtools')
@@ -98,11 +99,16 @@ def write_volume(stage, image, label, size_mib):
     image.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, MTOOLS_SKIP_CHECK='1', TZ='UTC')
     sectors = size_mib * 2048
+    # mformat sizes the clusters by volume size (1 KiB at 94 MiB, 2 KiB at 176 MiB). A board may pin a
+    # larger cluster to match the geometry a bigger payload would get; the FAT type then follows the
+    # cluster count (2 KiB at 94 MiB is FAT16: FAT32 requires at least 65 525 clusters).
+    cluster = ['-c', str(int(cluster_sectors))] if cluster_sectors else []
+    kind = [] if cluster_sectors else ['-F']
     # Cluster rounding, long filenames and FAT metadata are accounted for by
     # mtools. A percentage of logical file sizes is not a filesystem limit.
     with tempfile.TemporaryDirectory(prefix='.payload-', dir=image.parent) as scratch:
         candidate = Path(scratch) / image.name
-        run(['mformat', '-C', '-F', '-T', str(sectors), '-v', label, '-N', '53484e47', '-i', candidate, '::'], env=env, capture=True)
+        run(['mformat', '-C', *kind, '-T', str(sectors), *cluster, '-v', label, '-N', '53484e47', '-i', candidate, '::'], env=env, capture=True)
         try:
             for entry in sorted(stage.iterdir()):
                 run(['mcopy', '-i', candidate, '-s', '-Q', '-m', entry, '::/'], env=env, capture=True)
@@ -128,6 +134,49 @@ def skip_setup_seed(ctx, base, tool_path, tool_args=()):
     return seed
 
 
+def ssc_assets_input(ctx, spec):
+    path = spec.get('ssc_assets')
+    if not path:
+        return None, None
+    if ctx.schema_version != 2:
+        raise Error('SSC-asset handoff requires a format 2 device tree')
+    assets = expand(path.format(tree=ctx.tree, out=ctx.work, device=ctx.device))
+    if not assets.is_file() or not 4097 <= assets.stat().st_size <= 64 * 1024 * 1024:
+        raise Error(f'SSC-asset bundle missing or outside handoff bounds: {assets}')
+    with assets.open('rb') as stream:
+        header = stream.read(16)
+    if (header[:8] != b'UKESSC01' or not 1 <= int.from_bytes(header[8:12], 'little') <= 256 or
+            int.from_bytes(header[12:16], 'little') != assets.stat().st_size):
+        raise Error(f'Invalid SSC-asset bundle header: {assets}')
+    digest = sha256_file(assets)
+    expected = spec.get('ssc_assets_sha256')
+    if expected and expected != digest:
+        raise Error(f'SSC-asset bundle does not match the board SHA-256: {assets}')
+    return assets, digest
+
+
+def addon_text_fixups(ctx, addon, spec):
+    manifest = spec.get('text_fixup_manifest')
+    if not manifest or not addon:
+        return []
+    read = runpy.run_path(str(ctx.tree / 'scripts/addon-add-dir.py'))['read']
+    entries = [body for name, _, body in read(addon) if name == manifest['path']]
+    if not entries:
+        return []
+    if len(entries) != 1:
+        raise Error('Duplicate text-fixup manifest in GPU addon')
+    try:
+        record = json.loads(entries[0])
+        fixups = record['fixups']
+        target = manifest['target']
+        if (record['target'] != target or not isinstance(fixups, list) or not fixups
+                or any(not isinstance(value, str) or not value.startswith(target + ',') for value in fixups)):
+            raise ValueError('unexpected text-fixup target or empty fixup list')
+    except (KeyError, TypeError, ValueError) as err:
+        raise Error(f'Invalid text-fixup manifest in GPU addon: {err}') from err
+    return fixups
+
+
 def build(ctx, kernel=None):
     log('payload')
     spec = ctx.board.get('payload')
@@ -143,6 +192,9 @@ def build(ctx, kernel=None):
     names = {item.split('=', 1)[0] for item in extra}
     arguments = extra + [item for item in spec.get('kernel_args', []) if item.split('=', 1)[0] not in names]
     line = check_args(arguments)
+    from .driver_args import from_config, require_kernel_reader, report as driver_args_report
+    adt_driver_args = from_config(ctx.board)
+    require_kernel_reader(kernel.read_bytes(), adt_driver_args)
     log(f'kernel args: {line}')
     check_native_root(kernel, arguments, bool(ctx.board.get('adt', {}).get('defaults', {}).get('u32', {}).get('vmm-present')))
     owner_trust = getattr(args, 'owner_trust_cache', None)
@@ -179,6 +231,7 @@ def build(ctx, kernel=None):
                 not 1 <= int.from_bytes(policy_header[16:24], 'little') <= 16 or
                 int.from_bytes(policy_header[24:32], 'little') != policies.stat().st_size):
             raise Error(f'Invalid root-policy bundle header: {policies}')
+    ssc_assets, ssc_digest = ssc_assets_input(ctx, spec)
     seed = getattr(args, 'unique_chip_id', None) or os.environ.get('UNIXNU_UNIQUE_CHIP_ID')
     adt = spec.get('adt', {})
     if adt.get('unique_chip_id') == 'required' and not seed:
@@ -188,7 +241,54 @@ def build(ctx, kernel=None):
     shutil.rmtree(stage, ignore_errors=True)
     payloads = stage / 'EFI/UniXNU/Payloads'
     payloads.mkdir(parents=True)
-    shutil.copyfile(kernel, payloads / 'kernel.macho')
+    # The small payload files are created BEFORE the kernel so their FAT cluster positions stay fixed
+    # when the kernel grows: the DarwinBoot loader reads them separately and a cluster-position shift
+    # with kernel size is exactly what once corrupted its reads past an EDK2 FAT size cliff.
+    if trust:
+        shutil.copyfile(trust, payloads / 'kernel.macho.trustcache')
+    if addon:
+        shutil.copyfile(addon, payloads / 'kernel.macho.gpuaddon')
+    if policies:
+        shutil.copyfile(policies, payloads / 'kernel.macho.vroot')
+    if data:
+        shutil.copyfile(data, payloads / 'scratch-data.img')
+    if ctx.schema_version == 2:
+        from .devicetree import compile_hardware, generate
+        dtb = compile_hardware(ctx)
+        (payloads / 'kernel.macho.adt').write_bytes(generate(
+            dtb, ctx.board, unique_chip_id=seed, data=bool(data), trust=bool(trust), addon=bool(addon),
+            root_policies=bool(policies), ssc_assets=bool(ssc_assets),
+            additional_text_fixups=addon_text_fixups(ctx, addon, spec)))
+    else:
+        command = ['python3', ctx.tree / adt['tool'], '--output', payloads / 'kernel.macho.adt', '--dram-size', str(spec['dram_size'])]
+        for key, flag in (('owned_memory_size', '--owned-memory-size'), ('root_match_volume_uuid', '--root-match-volume-uuid'),
+                          ('chip_id', '--chip-id'), ('cpu_regs', '--cpu-regs'), ('psci_method', '--psci-method')):
+            if adt.get(key) is not None:
+                command += [flag, str(adt[key])]
+        if seed:
+            command += ['--unique-chip-id', seed]
+        if data:
+            command.append('--persistent-data')
+        if trust:
+            command.append('--trust-cache')
+        if addon:
+            command.append('--gpu-addon')
+        if adt.get('ipad_identity'):
+            command.append('--ipad-identity')
+        if data and adt.get('persistent_data'):
+            command.append('--persistent-data')
+        # Fixups of signed text (patches/xnu/native-text-fixup.patch) travel in /chosen/text-fixups, outside the 1000-byte command line.
+        for fixup in spec.get('text_fixups', []):
+            if not re.fullmatch(r'[A-Za-z0-9_.\-]{1,63},[0-9a-fA-F]{1,16},(?:[0-9a-fA-F]{2}){1,16},(?:[0-9a-fA-F]{2}){1,16}', fixup) or len(fixup) >= 160:
+                raise Error(f'malformed text fixup in board.toml [payload] text_fixups: {fixup}')
+            command += ['--text-fixup', fixup]
+        run(command, cwd=ctx.tree, env=dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or '')), log_file=ctx.logs / 'payload-adt.log')
+    # The volume is written one file at a time, but the loader only ever reads the whole kernel, so
+    # the bytes on the medium never change. The volume is also split into two files: the loader on
+    # this board reads back wrong content past ~90 MiB of the volume, and each half stays well under
+    # that, so DarwinBoot can assemble the image from parts it can trust.
+    kernel_bytes = Path(kernel).read_bytes()
+    (payloads / 'kernel.macho').write_bytes(kernel_bytes)
     # The entry probe (stage bars, optional reset) is wanted with either setting; the panic screen is only one part of it.
     if spec.get('panic_screen') or spec.get('entry_probe_reset_delay'):
         probe = (['--reset-delay', str(int(spec['entry_probe_reset_delay']))]
@@ -208,48 +308,29 @@ def build(ctx, kernel=None):
             boot_args = ' '.join([line, *spec.get('install', {}).get('confirm_args', [])])
             run(['python3', ctx.tree / 'scripts/seal-source-crypto-kernel.py', payloads / 'kernel.macho', '--kernel-args', boot_args],
                 cwd=ctx.tree, env=dict(os.environ, **kernel_step.version_env({}, ctx)), log_file=ctx.logs / 'payload-seal.log')
-    if trust:
-        shutil.copyfile(trust, payloads / 'kernel.macho.trustcache')
-    if addon:
-        shutil.copyfile(addon, payloads / 'kernel.macho.gpuaddon')
-    if policies:
-        shutil.copyfile(policies, payloads / 'kernel.macho.vroot')
-    if data:
-        shutil.copyfile(data, payloads / 'scratch-data.img')
-    if ctx.schema_version == 2:
-        from .devicetree import compile_hardware, generate
-        dtb = compile_hardware(ctx)
-        (payloads / 'kernel.macho.adt').write_bytes(generate(
-            dtb, ctx.board, unique_chip_id=seed, data=bool(data), trust=bool(trust), addon=bool(addon),
-            root_policies=bool(policies)))
-    else:
-        command = ['python3', ctx.tree / adt['tool'], '--output', payloads / 'kernel.macho.adt', '--dram-size', str(spec['dram_size'])]
-        for key, flag in (('owned_memory_size', '--owned-memory-size'), ('root_match_volume_uuid', '--root-match-volume-uuid'),
-                          ('chip_id', '--chip-id'), ('cpu_regs', '--cpu-regs'), ('psci_method', '--psci-method')):
-            if adt.get(key) is not None:
-                command += [flag, str(adt[key])]
-        if seed:
-            command += ['--unique-chip-id', seed]
-        if data:
-            command.append('--packed-data-ramdisk' if adt.get('packed_data_ramdisk') else '--data-ramdisk')
-        if trust:
-            command.append('--trust-cache')
-        if addon:
-            command.append('--gpu-addon')
-        if adt.get('ipad_identity'):
-            command.append('--ipad-identity')
-        if data and adt.get('persistent_data'):
-            command.append('--persistent-data')
-        # Fixups of signed text (patches/xnu/native-text-fixup.patch) travel in /chosen/text-fixups, outside the 1000-byte command line.
-        for fixup in spec.get('text_fixups', []):
-            if not re.fullmatch(r'[A-Za-z0-9_.\-]{1,63},[0-9a-fA-F]{1,16},(?:[0-9a-fA-F]{2}){1,16},(?:[0-9a-fA-F]{2}){1,16}', fixup) or len(fixup) >= 160:
-                raise Error(f'malformed text fixup in board.toml [payload] text_fixups: {fixup}')
-            command += ['--text-fixup', fixup]
-        run(command, cwd=ctx.tree, env=dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or '')), log_file=ctx.logs / 'payload-adt.log')
+    # Split the final image (after the probes and the seal) into halves small enough for the loader.
+    final_kernel = Path(payloads / 'kernel.macho')
+    final_bytes = final_kernel.read_bytes()
+    final_kernel_digest = hashlib.sha256(final_bytes).hexdigest()
+    kernel_parts = []
+    if len(final_bytes) > (90 << 20):
+        half = (len(final_bytes) + 1) // 2
+        for index, part in enumerate((memoryview(final_bytes)[:half], memoryview(final_bytes)[half:])):
+            path = payloads / f'kernel.macho.{index}'
+            path.write_bytes(part)
+            kernel_parts.append({'name': path.name, 'sha256': hashlib.sha256(part).hexdigest()})
+        final_kernel.unlink()
+        print(f'payload: kernel split {len(final_bytes):,} -> {half:,} + {len(final_bytes) - half:,}')
     theme = (getattr(args, 'boot_menu_theme', None) or os.environ.get('UNIXNU_BOOT_MENU_THEME') or spec.get('boot_menu_theme') or 'default').lower()
     if theme not in ('default', 'oc-like'):
         raise Error(f'boot_menu_theme must be default or oc-like, got {theme!r}')
     ui_block = f'[ui]\ntheme = "{theme}"\n' if theme != 'default' else ''
+    if ssc_assets:
+        # Keep the existing FAT placement of boot inputs, including both kernel parts.
+        staged_assets = payloads / 'kernel.macho.sscassets'
+        shutil.copyfile(ssc_assets, staged_assets)
+        if sha256_file(staged_assets) != ssc_digest:
+            raise Error('SSC-asset bundle changed during payload staging')
     initrd = 'initrd = "Payloads/scratch-data.img"\n' if data else ''
     loader = '' if spec.get('loader', 'firmware') == 'firmware' else '[[driver]]\npath = "Payloads/DarwinBoot.efi"\n'
     config = (f'version = 1\n[boot]\ntimeout = {spec.get("timeout", 3)}\ndefault = "xnu"\n{ui_block}[kits]\nautoload = false\n{loader}'
@@ -277,16 +358,47 @@ def build(ctx, kernel=None):
         os.utime(path, (EPOCH, EPOCH))
     size = int(spec.get('size_mib', 192))
     content = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())
-    if content > size * 1024 * 1024:
+    # Reject an impossible raw byte count here; mformat/mcopy below enforce the actual FAT
+    # metadata and cluster allocation capacity. A fixed percentage can reject a volume that
+    # fits, and enlarging it can exceed a device's vendor_boot partition once its DTB is added.
+    if content >= size * 1024 * 1024:
         raise Error(f'the payload files take {content >> 20} MiB; raise size_mib (now {size}) in board.toml [payload]')
-    write_volume(stage, image, spec.get('volume', 'UNIXNU')[:11], size)
-    data_report = {'kernel_sha256': sha256_file(kernel), 'payload_kernel_sha256': sha256_file(payloads / 'kernel.macho'),
+    write_volume(stage, image, spec.get('volume', 'UNIXNU')[:11], size, spec.get('cluster_sectors'))
+    data_report = {'kernel_sha256': sha256_file(kernel),
+                   'payload_kernel_sha256': kernel_parts[0]['sha256'] if kernel_parts else final_kernel_digest,
+                   'payload_kernel_complete_sha256': final_kernel_digest, 'payload_kernel_parts': kernel_parts,
                    'adt_sha256': sha256_file(payloads / 'kernel.macho.adt'), 'kernel_args': line,
                    'trust_cache_sha256': sha256_file(trust) if trust else None, 'gpu_addon_sha256': sha256_file(addon) if addon else None,
                    'data_ramdisk_sha256': sha256_file(data) if data else None, 'skip_setup': bool(getattr(args, 'skip_setup', False)), 'panic_screen': bool(spec.get('panic_screen')),
                    'payload_sha256': sha256_file(image), 'payload_bytes': image.stat().st_size, 'hardware_tested': False}
+    data_report.update(driver_args_report(line, adt_driver_args))
+    if ssc_assets:
+        data_report['ssc_assets_sha256'] = ssc_digest
+        data_report['ssc_assets_bytes'] = staged_assets.stat().st_size
+    data_report['kernel_args_bytes'] = len(line.encode())
+    compression = spec.get('compression', 'none')
+    if compression not in ('none', 'uefi'):
+        raise Error(f'unsupported payload compression: {compression}')
+    transport = image
+    if compression == 'uefi':
+        transport = image.with_suffix('.uefi')
+        basetools = ctx.tree / 'refer/edk2/BaseTools/Source/C/bin'
+        compressor = (shutil.which('TianoCompress', path=str(basetools))
+                      or tool('TianoCompress', 'build EDK II BaseTools TianoCompress'))
+        run([compressor, '-e', '--uefi', '-o', transport, image], capture=True)
+        # One real round trip per release; the firmware uses the same UEFI algorithm.
+        decoded = image.with_suffix('.roundtrip')
+        try:
+            run([compressor, '-d', '--uefi', '-o', decoded, transport], capture=True)
+            if sha256_file(decoded) != sha256_file(image):
+                raise Error('UEFI payload compression round trip differs')
+        finally:
+            decoded.unlink(missing_ok=True)
+        data_report.update(compression='uefi', transport_path=str(transport),
+                           transport_bytes=transport.stat().st_size,
+                           transport_sha256=sha256_file(transport))
     report.write_text(json.dumps(data_report, indent=2) + '\n')
     shutil.rmtree(stage)
     log(f'payload: {image} ({image.stat().st_size >> 20} MiB)')
     log('next: run ./unixnu bootimg to pack this payload into the boot image')
-    return image
+    return transport

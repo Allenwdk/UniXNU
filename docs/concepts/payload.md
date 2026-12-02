@@ -13,6 +13,7 @@ Boot arguments are stored in the payload's `EFI/UniXNU/unixnu.toml`. After chang
 /EFI/UniXNU/Payloads/kernel.macho
 /EFI/UniXNU/Payloads/kernel.macho.adt
 /EFI/UniXNU/Payloads/kernel.macho.trustcache
+/EFI/UniXNU/Payloads/kernel.macho.sscassets
 /EFI/UniXNU/Payloads/scratch-data.img
 ```
 
@@ -72,11 +73,16 @@ The ADT must reserve the following properties when the matching input exists:
 | `/chosen/memory-map/RAMDisk` | DarwinBoot writes the ramdisk address and size |
 | `/chosen/memory-map/PackedRAMDisk` | DarwinBoot writes the packed ramdisk address and size |
 | `/chosen/memory-map/TrustCache` | DarwinBoot writes the trust cache address and size |
+| `/chosen/memory-map/SscAssets` | DarwinBoot writes the optional SSC firmware bundle address and size |
 | `/chosen/darwinboot-memory-size` | Requests a contiguous window larger than 256 MiB |
 | `/chosen/darwinboot-memory-excluded` | DarwinBoot writes the ranges of the window the kernel must not use (gaps between DRAM banks, memory the firmware keeps) and puts the usable byte count in `memSizeActual` |
 | `/chosen/darwinboot-loader-inputs` | DarwinBoot writes two 32-byte records (payload RAM disk, initrd buffer): base, size, UEFI memory type, state, usable bytes |
 
 DarwinBoot requires the placeholder to exist for every input it receives. A mismatch is `EFI_COMPROMISED_DATA`.
+
+Format 2 boards can select a `UKESSC01` bundle with `[payload] ssc_assets` and
+pin its digest with `ssc_assets_sha256`. Payload builds record the bundled
+bytes and SHA-256 in `payload.json`.
 
 ## Kernel arguments
 
