@@ -2,6 +2,7 @@
 from pathlib import Path
 import importlib.util
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location('build_boot_runtime', ROOT / 'scripts/build-boot-runtime.py')
 RUNTIME = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RUNTIME)
+# Run the unchanged cache policy with the host's SHA-256 executable.
+_hash = shutil.which('shasum')
+_hash_command = _hash + ' -a 256' if _hash else shutil.which('sha256sum')
+if _hash_command:
+    RUNTIME.ICON_CACHE_FUNCTION = RUNTIME.ICON_CACHE_FUNCTION.replace('/usr/bin/shasum -a 256', _hash_command)
 
 BUILD = 'Library/GPUBundles/NativeAdrenoMetal.bundle/Contents/Resources/gpu-build.json'
 SYSTEM_STORE = 'Library/Caches/com.apple.iconservices.store'

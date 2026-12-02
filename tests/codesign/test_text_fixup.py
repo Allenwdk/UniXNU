@@ -32,6 +32,8 @@ def function(source: str, name: str) -> str:
 def compile_probe(source: str, directory: Path) -> ctypes.CDLL:
     prefix = Path(__file__).with_name("text_fixup_probe.h").read_text()
     functions = ["cs_text_fixup_page", "cs_validate_hash", "cs_native4k_lazy_block", "cs_native4k_pass_run"]
+    if "\ncs_text_fixup_matches_page(" in source:
+        functions.insert(0, "cs_text_fixup_matches_page")
     signed_copy = "\ncs_text_fixup_signed_copy(" in source
     if signed_copy:
         functions.insert(0, "cs_text_fixup_signed_copy")
