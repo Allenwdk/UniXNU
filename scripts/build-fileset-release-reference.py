@@ -76,6 +76,10 @@ def main():
     options = parser.parse_args()
     mode = 'lto' if options.lto else 'snapshot'
     root = options.tree.resolve()
+    # Prepare XNU's existing Linux adaptations before copying the reference.
+    prepare = root / 'scripts/linux/prepare-xnu.py'
+    if os.uname().sysname == 'Linux' and prepare.is_file():
+        subprocess.run(['python3', str(prepare), 'source'], cwd=root, check=True)
     build_root = root / 'build/xnu/fileset-reference'
     final = build_root / 'mach.release.bcm2837.unstripped.noctf'
     cache_record = final.with_suffix('.json')
@@ -97,8 +101,19 @@ def main():
             ('UNIXNU_XNU_VERSION', '12377.121.6'))},
         'compiler': subprocess.check_output(['xcrun', 'clang', '--version'], text=True),
         'environment': {name: value for name, value in os.environ.items()
-                        if name.startswith(('XNU_', 'RC_', 'CCC_')) or name in ('CC', 'CXX', 'LD')},
+                        if name.startswith(('XNU_', 'RC_', 'CCC_')) or name in
+                        ('CC', 'CXX', 'LD', 'CROSS_CLANG', 'CROSS_EXTRA_FLAGS', 'DARWIN_TRIPLE',
+                         'XNU_CLANG_DROP_FLAGS')},
     }
+    # ld64 must be built with LTO support on Linux; keep it separate from the
+    # installed non-LTO toolchain and include its identity in cache validation.
+    lto_linker = os.environ.get('UNIXNU_LTO_LD') if os.uname().sysname == 'Linux' and options.lto else None
+    if lto_linker:
+        linker_path = Path(lto_linker).resolve(strict=True)
+        inputs['linux_lto_linker'] = {'path': str(linker_path), 'sha256': file_hash(linker_path)}
+    if lto_linker and os.environ.get('LIBLTO'):
+        library_path = Path(os.environ['LIBLTO']).resolve(strict=True)
+        inputs['linux_lto_library'] = {'path': str(library_path), 'sha256': file_hash(library_path)}
     if reusable(final, cache_record, inputs):
         print(f'reference inputs and digest match ({mode}): {final}')
         return
@@ -125,6 +140,12 @@ def main():
     env = dict(os.environ, KERNEL_SDKROOT=str(sdk),
                XNU_AVAILABILITY_PL=str(sdk/'usr/local/libexec/availability.pl'))
     flags = '-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DXNU_NATIVE_PAN=1 -DXNU_SOURCE_CORECRYPTO14=1 -DXNU_BOOT_PROGRESS=0'
+    if os.uname().sysname == 'Linux':
+        # Current upstream clang inserts explicit authentication-failure traps
+        # that the Apple comparison image does not contain. This image only
+        # supplies identities and never executes; retain PAC and match Apple's
+        # instruction selection here. The running native kernel keeps its checks.
+        flags += ' -fno-ptrauth-auth-traps'
     args = ['make','-C',str(source),'build','SDKROOT=iphoneos',
         'ARCH_CONFIGS=ARM64','MACHINE_CONFIGS=BCM2837','KERNEL_CONFIGS=RELEASE',
         'ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64e','LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY',
@@ -141,6 +162,21 @@ def main():
                                         *map(str,archives),*(f'-Wl,-force_load,{p}' for p in forced)]),
         'XNU_EXTERNAL_KERNEL_ARCHIVES='+' '.join(map(str,archives+forced)),
         f'OBJROOT={output}/{mode}-obj',f'SYMROOT={output}/{mode}-sym',f'DSTROOT={output}/{mode}-dst']
+    if os.uname().sysname == 'Linux':
+        clt = os.environ.get('CLT_PREFIX', '/opt/unixnu-linux/CommandLineTools/usr')
+        env.update(PLATFORM='iPhoneOS', HOST_CC=f'{clt}/bin/xnu-host-cc',
+                   MIGCOM=f'{clt}/libexec/migcom')
+        args += ['TIGHTBEAMC=tightbeamc-not-supported', 'BUILD_DSYM=0',
+                 f'MEMORY_SIZE={os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")}',
+                 f'SYSCTL_HW_PHYSICALCPU={os.cpu_count()}', f'SYSCTL_HW_LOGICALCPU={os.cpu_count()}',
+                 f'LD_KERNEL_LIBS={sdk}/usr/local/lib/kernel/libcc_kext.a']
+    if lto_linker:
+        # XNU's LD variable is a clang driver (its flags include -Wl,...).
+        # Override the driver only for the link, so compile recipes stay intact.
+        driver = output / 'linux-lto-link.py'
+        driver.write_text('import os,sys\nos.execvp("xcrun", ["xcrun", "clang++", "-nostdlib", '
+                          + repr('-fuse-ld=' + str(linker_path)) + ', *sys.argv[1:]])\n')
+        args.append(f'LD={os.sys.executable} {driver}')
     (output/f'{mode}-command.json').write_text(json.dumps(args,indent=2)+'\n')
     with (output/f'{mode}-build.log').open('w') as log:
         result = subprocess.run(args,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT)
@@ -151,7 +187,7 @@ def main():
     build_log = (output / f'{mode}-build.log').read_text()
     require_link_phase(output / f'{mode}-obj/RELEASE_ARM64_BCM2837', options.lto,
                        result.returncode, build_log, output / f'{mode}-build.log')
-    stub_names = sorted(set(re.findall(r'^\s+"(_(?:native_[a-z0-9_]+|boot_log_[a-z0-9_]+|boot_cache_input_capture))"', build_log, re.M)))
+    stub_names = sorted(set(re.findall(r'^\s+"(_(?:native_[a-z0-9_]+|boot_log_[a-z0-9_]+|boot_cache_input_capture|uke_boot_stage(?:_bind|_unbind)?))"', build_log, re.M)))
     if stub_names:
         (output / 'native-stubs.c').write_text(''.join(f'long {name[1:]};\n' for name in stub_names))   # the linker names carry the leading underscore
         iphoneos = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
