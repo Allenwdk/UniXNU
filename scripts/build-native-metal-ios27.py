@@ -65,15 +65,19 @@ def stage_air_seed(args, bundle, compiler):
     revision = re.search(r'kRevision = "([^"]+)"',
                          (compiler / 'src/air_to_nir_cabi.cpp').read_text())[1].encode()
     seed = bundle / 'air-cache'
+    fc_flags = [flag for manifest in args.air_seed_fc_manifests
+                for flag in ('--fc-manifest', manifest.resolve())]
     with tempfile.TemporaryDirectory(dir=bundle.parent) as directory:
         cache = Path(directory) / 'air-cache'
         reports = []
         for library in args.air_seed_libraries:
             command = (args.air_seed_compiler.resolve(), library.resolve(), '--cache-dir', cache,
-                       '--chip', '0x43030b00', '--fs-desc-set-1')
+                       '--chip', '0x43030b00', '--fs-desc-set-1', *fc_flags)
             cold = json.loads(read(*command))
             warm = json.loads(read(*command))
-            if not warm.get('pass_fc0') or warm['cache_hits'] != warm['pass_fc0'] or warm['cache_stores']:
+            expected_hits = warm.get('pass_fc0', 0) + warm.get('fc_manifest_pass', 0)
+            if (not expected_hits or warm['cache_hits'] != expected_hits
+                    or warm['cache_stores'] or warm.get('fc_manifest_fail')):
                 sys.exit(f'Cannot reproduce the precompiled AIR entries for {library}')
             with library.open('rb') as file:
                 digest = hashlib.file_digest(file, 'sha256').hexdigest()
@@ -94,7 +98,14 @@ def stage_air_seed(args, bundle, compiler):
         if seed.exists():
             shutil.rmtree(seed)
         cache.rename(seed)
-    return dict(entry_count=len(entries), manifest_sha256=manifest.hexdigest(), inputs=reports)
+    report = dict(entry_count=len(entries), manifest_sha256=manifest.hexdigest(), inputs=reports)
+    if args.air_seed_fc_manifests:
+        fc_reports = []
+        for manifest in args.air_seed_fc_manifests:
+            with manifest.open('rb') as file:
+                fc_reports.append(dict(name=manifest.name, sha256=hashlib.file_digest(file, 'sha256').hexdigest()))
+        report['fc_manifests'] = fc_reports
+    return report
 
 
 def prepare_mesa(mesa_git, mesa_build, sdk, pin, mesa_libs):
@@ -167,6 +178,8 @@ def main():
                         help='Record specialized AIR function-constant compiles to per-process fc-manifest.jsonl on iOS')
     parser.add_argument('--air-seed-library', dest='air_seed_libraries', type=Path, action='append', default=[],
                         help='Target IPSW metallib for the optional read-only AIR seed (repeatable)')
+    parser.add_argument('--air-seed-fc-manifest', dest='air_seed_fc_manifests', type=Path, action='append', default=[],
+                        help='FC specialization manifest JSON/JSONL passed to nm-air-precompile (repeatable)')
     args = parser.parse_args()
     if args.wallpaper_capture:
         args.wallpaper_trace = True
