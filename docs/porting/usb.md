@@ -154,6 +154,18 @@ To test host mode, set `usb-host=<s>` to force it after a delay and
 `usb-back=<s>` to return to the cable's role. Record device results as described in
 [Porting record](/porting/records).
 
+
+### Uke isochronous completion service
+
+When the board polls xHCI secondary interrupters, run the original isochronous
+filter before its action. On 24A446 the filter dequeues events and publishes
+completion flags; calling the action alone leaves the flags empty. Keep a real
+work-loop-attached filter event source for bounded-work reschedule requests.
+The Uke ABI fixture verifies slot 286 and its arm64e diversity (`0x6a76`).
+The device test `scripts/check-usb-iso-completion.py` replays the original
+filter/action and includes the action-only negative control. Record playback
+and reconnect results separately from this host validation.
+
 ## Next step
 
 Continue with [baseband and cellular](/porting/baseband) on devices with a modem, or
