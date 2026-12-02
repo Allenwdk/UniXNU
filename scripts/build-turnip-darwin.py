@@ -34,6 +34,16 @@ pins = json.loads((ROOT / 'scripts/data/adreno-compiler-inputs.json').read_text(
 if read(['git', '-C', SOURCE, 'rev-parse', 'HEAD']) != pins['mesa']['commit']:
     sys.exit('Pinned Mesa source differs')
 validate_recorded_patches(ROOT, SOURCE, pins)
+# Meson keeps its original source directory when `configure` is used. A changed
+# mesa-work symlink must not label a library built from the old tree as the new one.
+meson_info = OUT / 'meson-info/meson-info.json'
+if (OUT / 'build.ninja').exists():
+    if not meson_info.is_file():
+        sys.exit('Existing Turnip build has no Meson source identity; preserve it and configure a fresh build directory')
+    configured_source = Path(json.loads(meson_info.read_text())['directories']['source']).resolve()
+    if configured_source != SOURCE.resolve():
+        sys.exit('Turnip build source differs: configured %s, selected %s; preserve the existing build directory and configure a fresh one'
+                 % (configured_source, SOURCE.resolve()))
 if not shutil.which('glslangValidator'):
     sys.exit('glslangValidator is required by the Vulkan runtime build (brew install glslang)')
 
@@ -73,9 +83,14 @@ if args.target in ('ios', 'ios27', 'macos27'):
         % (find('clang'), find('clang++'), find('clang'), find('ar'), find('strip')) +
         "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
         "[properties]\nneeds_exe_wrapper = true\n[built-in options]\n" +
-        ''.join('%s = %r\n' % (k, flags) for k in ('c_args', 'cpp_args', 'objc_args', 'c_link_args', 'cpp_link_args',
-                                                    'objc_link_args')))
+        ''.join('%s = %r\n' % (k, flags + (['-Wl,-fixup_chains'] if args.target == 'ios27' and k.endswith('link_args') else []))
+                for k in ('c_args', 'cpp_args', 'objc_args', 'c_link_args', 'cpp_link_args', 'objc_link_args')))
     setup += ['--cross-file', cross]
+    if args.target == 'ios27':
+        # Cross files are cached by Meson: also set the current link arguments
+        # explicitly when reconfiguring an existing build tree.
+        options += ['-D' + k + '=' + repr(flags + ['-Wl,-fixup_chains'])
+                    for k in ('c_link_args', 'cpp_link_args', 'objc_link_args')]
     # Release with NDEBUG for the tablet: Mesa's default debugoptimized keeps assertions and NIR validation after
     # every pass, which the tablet's pipeline makings paid for (int-143: 58 pipeline states took 68 s). The host
     # build keeps them for the simulation checks.
