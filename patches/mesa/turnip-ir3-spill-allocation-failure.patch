@@ -1,0 +1,124 @@
+diff --git a/src/freedreno/ir3/ir3_ra.c b/src/freedreno/ir3/ir3_ra.c
+index aea9217..7ab98a3 100644
+--- a/src/freedreno/ir3/ir3_ra.c
++++ b/src/freedreno/ir3/ir3_ra.c
+@@ -2873,7 +2873,8 @@ ir3_ra(struct ir3_shader_variant *v)
+          goto fail;
+       }
+       d("max pressure exceeded, spilling!");
+-      IR3_PASS(v->ir, ir3_spill, v, &live, &limit_pressure);
++      if (!IR3_PASS(v->ir, ir3_spill, v, &live, &limit_pressure))
++         goto fail;
+       ir3_calc_pressure(v, live, &max_pressure);
+ 
+       d("max pressure after spilling:");
+diff --git a/src/freedreno/ir3/ir3_spill.c b/src/freedreno/ir3/ir3_spill.c
+index 503f49c..d9026ea 100644
+--- a/src/freedreno/ir3/ir3_spill.c
++++ b/src/freedreno/ir3/ir3_spill.c
+@@ -1832,7 +1832,7 @@ record_pred_live_outs(struct ra_spill_ctx *ctx, struct ir3_block *block)
+    }
+ }
+ 
+-static void
++static bool
+ record_live_out(struct ra_spill_ctx *ctx,
+                 struct ra_spill_block_state *state,
+                 struct ra_spill_interval *interval)
+@@ -1840,28 +1840,37 @@ record_live_out(struct ra_spill_ctx *ctx,
+    if (!(interval->dst.flags & IR3_REG_SSA) ||
+        interval->dst.def) {
+       struct reg_or_immed *val = ralloc(ctx, struct reg_or_immed);
++      if (!val)
++         return false;
+       *val = interval->dst;
+-      _mesa_hash_table_insert(state->remap, interval->interval.reg, val);
++      if (!_mesa_hash_table_insert(state->remap, interval->interval.reg, val))
++         return false;
+    }
+    rb_tree_foreach (struct ra_spill_interval, child,
+                     &interval->interval.children, interval.node) {
+-      record_live_out(ctx, state, child);
++      if (!record_live_out(ctx, state, child))
++         return false;
+    }
++   return true;
+ }
+ 
+-static void
++static bool
+ record_live_outs(struct ra_spill_ctx *ctx, struct ir3_block *block)
+ {
+    struct ra_spill_block_state *state = &ctx->blocks[block->index];
+    state->remap = _mesa_pointer_hash_table_create(ctx);
++   if (!state->remap)
++      return false;
+ 
+    rb_tree_foreach (struct ra_spill_interval, interval, &ctx->reg_ctx.intervals,
+                     interval.node) {
+-      record_live_out(ctx, state, interval);
++      if (!record_live_out(ctx, state, interval))
++         return false;
+    }
++   return true;
+ }
+ 
+-static void
++static bool
+ handle_block(struct ra_spill_ctx *ctx, struct ir3_block *block)
+ {
+    memset(&ctx->cur_pressure, 0, sizeof(ctx->cur_pressure));
+@@ -1930,9 +1939,11 @@ handle_block(struct ra_spill_ctx *ctx, struct ir3_block *block)
+    }
+ 
+    if (ctx->spilling) {
+-      record_live_outs(ctx, block);
++      if (!record_live_outs(ctx, block))
++         return false;
+       ctx->blocks[block->index].visited = true;
+    }
++   return true;
+ }
+ 
+ static bool
+@@ -2195,7 +2206,11 @@ ir3_spill(struct ir3 *ir, struct ir3_shader_variant *v,
+    unmark_dead(ir);
+ 
+    foreach_block (block, &ir->block_list) {
+-      handle_block(ctx, block);
++      if (!handle_block(ctx, block)) {
++         mesa_loge("ir3 spill failed to record live values after allocation failure");
++         ralloc_free(ctx);
++         return false;
++      }
+    }
+ 
+    simplify_phi_nodes(ir);
+diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -3437,7 +3437,9 @@
+    shader->variant =
+       ir3_shader_create_variant(ir3_shader, ir3_key, executable_info);
+ 
+-   if (ir3_exceeds_safe_constlen(shader->variant)) {
++   const bool needs_safe_constlen =
++      shader->variant && ir3_exceeds_safe_constlen(shader->variant);
++   if (needs_safe_constlen) {
+       struct ir3_shader_key safe_constlen_key = *ir3_key;
+       safe_constlen_key.safe_constlen = true;
+       shader->safe_const_variant =
+@@ -3446,6 +3448,13 @@
+    }
+ 
+    ir3_shader_destroy(ir3_shader);
++
++   if (!shader->variant || (needs_safe_constlen && !shader->safe_const_variant)) {
++      ralloc_free((void *)shader->variant);
++      vk_pipeline_cache_object_finish(&shader->base);
++      vk_free(&dev->vk.alloc, shader);
++      return VK_ERROR_UNKNOWN;
++   }
+ 
+    shader->view_mask = key->multiview_mask;
+ 
