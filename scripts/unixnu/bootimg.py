@@ -9,6 +9,7 @@ import hashlib
 import json
 import shutil
 import struct
+import subprocess
 import tempfile
 import zlib
 from pathlib import Path
@@ -50,7 +51,10 @@ def patch_dtb(dtb, nodes, scratch):
     work = scratch / 'device.dtb'
     work.write_bytes(dtb)
     for node in nodes:
-        run([fdtput, '-c', work, node['path']], capture=True)
+        # A full stock DTB already carries /chosen; fdtput -c refuses an existing node, and a bare
+        # `fdtget <file> <node>` is a usage error, so ask fdtget -l (0 for an existing node).
+        if subprocess.run([fdtget, '-l', str(work), node['path']], capture_output=True).returncode:
+            run([fdtput, '-c', work, node['path']], capture=True)
         for prop in node.get('props', []):
             values = prop['value'] if isinstance(prop['value'], list) else [prop['value']]
             run([fdtput, '-t', prop.get('type', 's'), work, node['path'], prop['name'], *[str(v) for v in values]], capture=True)
@@ -172,6 +176,8 @@ def verify(path, combined, tree, ramdisk_path, image, compression='gzip'):
         # v3/v4 drop the load addresses and the second stage: the kernel follows a
         # header_size-padded header and the ramdisk follows the kernel.
         kernel_size, ramdisk_size, _os_version, header_size = struct.unpack_from('<4I', data, 8)
+        if version not in (3, 4) or header_size != (1584 if version == 4 else 1580) or page != 4096:
+            raise Error('boot image header does not match the requested parameters')
         kernel_address = tags = 0
         start = page * max(1, -(-header_size // page))
         ramdisk_start = start + page * (-(-kernel_size // page))
@@ -197,5 +203,12 @@ def verify(path, combined, tree, ramdisk_path, image, compression='gzip'):
         raise Error('firmware and appended device tree do not round-trip')
     if data[ramdisk_start:ramdisk_start + ramdisk_size] != Path(ramdisk_path).read_bytes():
         raise Error('ramdisk bytes differ')
-    return {'kernel_sha256': hashlib.sha256(kernel).hexdigest(), 'ramdisk_bytes': ramdisk_size,
-            'header_version': version, 'kernel_address': hex(kernel_address), 'tags_address': hex(tags)}
+    if version == 4:
+        end = ramdisk_start + page * -(-ramdisk_size // page)
+        if data[end:end + 4096] != bytes(4096):
+            raise Error('the v4 signature block does not follow the ramdisk')
+    report = {'kernel_sha256': hashlib.sha256(kernel).hexdigest(), 'ramdisk_bytes': ramdisk_size,
+              'header_version': version, 'kernel_address': hex(kernel_address), 'tags_address': hex(tags)}
+    if version >= 3:
+        report['header_bytes'] = header_size
+    return report

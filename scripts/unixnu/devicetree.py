@@ -287,7 +287,10 @@ def platform_node(name, table):
     return node(name, properties, children)
 
 
-def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon=False, root_policies=False):
+def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon=False,
+             root_policies=False, ssc_assets=False, additional_text_fixups=()):
+    from .driver_args import from_config
+    from_config(config)  # Reject invalid defaults in both CLI and payload generation.
     root = read_fdt(Path(dtb).read_bytes())
     entries = list(root.walk())
     handles = {}
@@ -358,11 +361,14 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
                        '<key>IOPropertyMatch</key><dict><key>UUID</key><string>' + volume + '</string></dict></dict>\0').encode()))
     if data and not options.get('persistent_data'):
         chosen.append(('ephemeral-storage', struct.pack('<I', 1)))
-    if payload.get('text_fixups'):
-        for value in payload['text_fixups']:
+    fixups = [*payload.get('text_fixups', ()), *additional_text_fixups]
+    if fixups:
+        if len(fixups) > 64:
+            raise Error('Too many text fixups for the kernel table')
+        for value in fixups:
             if not re.fullmatch(r'[A-Za-z0-9_.\-]{1,63},[0-9a-fA-F]{1,16},(?:[0-9a-fA-F]{2}){1,16},(?:[0-9a-fA-F]{2}){1,16}', value) or len(value) >= 160:
                 raise Error(f'Malformed text fixup: {value}')
-        chosen.append(('text-fixups', b''.join(value.encode() + b'\0' for value in payload['text_fixups'])))
+        chosen.append(('text-fixups', b''.join(value.encode() + b'\0' for value in fixups)))
     # [adt.chosen]: property tables by type, and any other key as a child node of /chosen (macOS: asmb, the local boot policy).
     chosen_table = platform.get('chosen', {})
     chosen += typed_properties({kind: value for kind, value in chosen_table.items() if kind in PROPERTY_TYPES})
@@ -374,6 +380,7 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
     mappings += [('TrustCache', bytes(16))] if trust else []
     mappings += [('GpuAddon', bytes(16))] if addon else []
     mappings += [('RootPolicies', bytes(16))] if root_policies else []
+    mappings += [('SscAssets', bytes(16))] if ssc_assets else []
     children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties'), *chosen_children])]
     cpus = next((entry for entry in root.children if entry.name == 'cpus'), None)
     if cpus is None:

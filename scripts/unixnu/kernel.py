@@ -99,14 +99,32 @@ def linux_env(ctx):
         if not path.exists():
             raise Error(f'{path} missing; run "sudo scripts/linux/setup-toolchain.py {toolchain}"')
     fakeroot = ctx.tree / '.cache/fakeroot'
-    return {'PATH': os.pathsep.join([str(clt / 'bin'), str(toolchain / 'bin'), os.environ.get('PATH', '')]),
+    # The wrapper targets the selected profile, not the arm64 iOS 17 default: an arm64e kernel compiled with
+    # -mios-version-min=27.0 refuses the 17.0 target the wrapper used to force.
+    arch = load_toml(ctx.profile_roots['arch'] / 'profile.toml').get('arch', {}).get('name', 'arm64')
+    ios = ctx.board.get('os', {}).get('ios_version', '17.0')
+    cross_extra = '-mllvm -disable-atexit-based-global-dtor-lowering'
+    if arch == 'arm64e':
+        # Apple clang targets arm64e as apple-a14; upstream needs it explicitly for the DIT system register in cswitch.s.
+        cross_extra += (' -mcpu=apple-a14 -mbranch-protection=bti -fptrauth-function-pointer-type-discrimination'
+                        ' -Xclang -fptrauth-block-descriptor-pointers'
+                        ' -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1')
+    result = {'PATH': os.pathsep.join([str(clt / 'bin'), str(toolchain / 'bin'), os.environ.get('PATH', '')]),
             'LC_ALL': 'C', 'CLT_PREFIX': str(clt), 'XCTOOLCHAIN_PREFIX': str(xctoolchain),
             'XNU_TOOLCHAIN_BIN': f'{clt / "bin"} {xctoolchain / "bin"}',
             'UNIXNU_SDKROOT': str(fakeroot), 'UNIXNU_SDK_VERSION': '17.0',
             'UNIXNU_PLATFORM_PATH': str(fakeroot / 'Platforms/iPhoneOS.platform'),
-            'CROSS_CLANG': str(toolchain / 'llvm/bin/clang'), 'DARWIN_TRIPLE': 'arm64-apple-ios17.0',
-            'CROSS_EXTRA_FLAGS': '-mllvm -disable-atexit-based-global-dtor-lowering',
+            'CROSS_CLANG': str(toolchain / 'llvm/bin/clang'), 'DARWIN_TRIPLE': f'{arch}-apple-ios{ios}',
+            'CROSS_EXTRA_FLAGS': cross_extra,
             'CCC_OVERRIDE_OPTIONS': '# +-Wno-missing-designated-field-initializers +-Wno-unused-but-set-global'}
+    if ctx.option('lto_linker', 'UNIXNU_LTO_LD'):
+        result['UNIXNU_LTO_LD'] = str(expand(ctx.option('lto_linker', 'UNIXNU_LTO_LD')))
+    if ctx.option('lto_library', 'LIBLTO'):
+        result['LIBLTO'] = str(expand(ctx.option('lto_library', 'LIBLTO')))
+    if ctx.option('iig', 'UNIXNU_IIG'):
+        result['IIG'] = str(expand(ctx.option('iig', 'UNIXNU_IIG')))
+    return result
+
 
 
 def archive_plan(ctx):
@@ -210,7 +228,11 @@ def preflight(ctx):
             source = command if command.is_absolute() else ctx.tree / (command if command.parts[0] == 'scripts' else Path('scripts') / command)
             if not source.is_file():
                 missing.append(str(source))
+    embedded = ctx.board.get('kernel', {}).get('embedded_components', {})
     for spec in ctx.component_specs:
+        # Catalogue-only dependencies may be supplied by a different SoC's archive.
+        if spec.get('build_stage') == 'embedded' and not spec.get('build') and spec['id'] not in embedded:
+            continue
         module = ctx.modules[(spec['kind'], spec['id'])]
         for name in spec.get('source_files', []):
             if module.path is None or not (module.path / name).is_file():
