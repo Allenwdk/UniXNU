@@ -90,7 +90,8 @@
     "patches/mesa/turnip-panel-gmem-attachment-preservation.patch",
     "patches/mesa/turnip-native-split-depth-stencil.patch",
     "patches/mesa/turnip-darwin-fence-watcher-qos.patch",
-    "patches/mesa/turnip-darwin-headless-wsi.patch"
+    "patches/mesa/turnip-darwin-headless-wsi.patch",
+    "patches/mesa/turnip-darwin-vulkan-floor.patch"
   ],
   "integer_fma_reference": {
     "repository": "https://github.com/ucb-bar/berkeley-softfloat-3",
