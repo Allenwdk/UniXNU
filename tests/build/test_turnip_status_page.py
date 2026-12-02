@@ -152,7 +152,7 @@ int main(void) {
    g_stress_page.magic = NativeAdrenoStatusPageMagic;
    g_stress_page.version = NativeAdrenoStatusPageVer;
    publish_status(&g_stress_page, NativeAdrenoStatusIrqRetire, 0, 0, 0, 0, 0, 0, 0);
-   struct mock_world sdw = { .status_page = &g_stress_page };
+   struct mock_world sdw = {}; sdw.status_page = &g_stress_page;
    pthread_t th;
    assert(pthread_create(&th, NULL, writer_thread, NULL) == 0);
    unsigned reads = 0;
