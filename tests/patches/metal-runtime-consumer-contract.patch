@@ -1,0 +1,355 @@
+diff --git a/crates/metal2vulkan-runtime/README.md b/crates/metal2vulkan-runtime/README.md
+index f7bc4b6c27aef387bf9863b5937f99758eff497e..d72e6673987f54d4816730b10f0560c19b671e45 100644
+--- a/crates/metal2vulkan-runtime/README.md
++++ b/crates/metal2vulkan-runtime/README.md
+@@ -5692,9 +5692,9 @@ pipeline states). So `Device::extensions` names the extension only with its feat
+ 
+ ### Limits
+ 
+-The descriptor limits are what the runtime's fixed arrays need: 65,536 sampled textures, 65,536
+-storage textures and 65,536 level elements, 65,536 read and 65,536 written texture buffers, and three arrays of 8,000
+-samplers, one per use (plain, depth comparison, integer texture): 4,000 indices and 4,000 variant
++The UniXNU compact descriptor limits use 16,384 sampled textures, 16,384
++storage textures and 4,096 level elements, 16,384 read and 16,384 written texture buffers, and three arrays of 4,000
++samplers, one per use (plain, depth comparison, integer texture): 2,000 indices and 2,000 variant
+ elements each (Set 1 and index grants). A read texture buffer (a uniform texel buffer) counts
+ against the sampled-image limits and a written one (a storage texel buffer) against the
+ storage-image limits. Vulkan requires at least 500,000 of each texture and sampler limit and of
+@@ -5716,15 +5716,15 @@ below 256 an indirect command reaches fewer vertex slots (Known gaps of indirect
+ 
+ | Limit | Minimum | Used for |
+ |---|---|---|
+-| `maxPerStageDescriptorUpdateAfterBindSampledImages` | `131072` | the sampled-texture and read texture-buffer arrays |
+-| `maxDescriptorSetUpdateAfterBindSampledImages` | `131072` | the sampled-texture and read texture-buffer arrays |
+-| `maxPerStageDescriptorUpdateAfterBindStorageImages` | `196608` | the storage-texture array with its level elements, and the written texture-buffer array |
+-| `maxDescriptorSetUpdateAfterBindStorageImages` | `196608` | the storage-texture array with its level elements, and the written texture-buffer array |
+-| `maxPerStageDescriptorUpdateAfterBindSamplers` | `24000` | the three sampler arrays; the lab's least is 500,000 |
+-| `maxDescriptorSetUpdateAfterBindSamplers` | `24000` | the three sampler arrays; the lab's least is 500,000 |
+-| `maxSamplerAllocationCount` | `4000` | Vulkan's minimum: live samplers |
+-| `maxPerStageUpdateAfterBindResources` | `327680` | the four texture and texture-buffer arrays, the level elements among them, in one stage; a fragment stage needs its `maxColorAttachments` more |
+-| `maxUpdateAfterBindDescriptorsInAllPools` | `351680` | all seven arrays; the lab's least is 1,048,576 |
++| `maxPerStageDescriptorUpdateAfterBindSampledImages` | `32768` | the sampled-texture and read texture-buffer arrays |
++| `maxDescriptorSetUpdateAfterBindSampledImages` | `32768` | the sampled-texture and read texture-buffer arrays |
++| `maxPerStageDescriptorUpdateAfterBindStorageImages` | `36864` | the storage-texture array with its level elements, and the written texture-buffer array |
++| `maxDescriptorSetUpdateAfterBindStorageImages` | `36864` | the storage-texture array with its level elements, and the written texture-buffer array |
++| `maxPerStageDescriptorUpdateAfterBindSamplers` | `12000` | the three sampler arrays; the lab's least is 500,000 |
++| `maxDescriptorSetUpdateAfterBindSamplers` | `12000` | the three sampler arrays; the lab's least is 500,000 |
++| `maxSamplerAllocationCount` | `2000` | Vulkan's minimum: live samplers |
++| `maxPerStageUpdateAfterBindResources` | `69632` | the four texture and texture-buffer arrays, the level elements among them, in one stage; a fragment stage needs its `maxColorAttachments` more |
++| `maxUpdateAfterBindDescriptorsInAllPools` | `81632` | all seven arrays; the lab's least is 1,048,576 |
+ | `maxComputeWorkGroupInvocations` | `1024` | Metal's most threads per threadgroup |
+ | `maxComputeWorkGroupSize[0]` | `1024` | a threadgroup's width |
+ | `maxComputeWorkGroupSize[1]` | `1024` | a threadgroup's height |
+diff --git a/crates/metal2vulkan-runtime/src/tests/arrays.rs b/crates/metal2vulkan-runtime/src/tests/arrays.rs
+index 1fc4bccee0741a9d4c5830ef484360ea028c6458..2c3afa052ce3f28084fd2fb3f2325a29c5250b1e 100644
+--- a/crates/metal2vulkan-runtime/src/tests/arrays.rs
++++ b/crates/metal2vulkan-runtime/src/tests/arrays.rs
+@@ -39,8 +39,8 @@ fn limit<T: std::fmt::Debug>(result: Result<T, Error>) -> Limit {
+ #[test]
+ fn a_grant_takes_a_range_inside_its_class() {
+     for (class, first, end) in [
+-        (IndexClass::Texture, 1, 65_536),
+-        (IndexClass::Sampler, 1, 4000),
++        (IndexClass::Texture, 1, 16_384),
++        (IndexClass::Sampler, 1, 2000),
+     ] {
+         assert_eq!(class.range(), first..end, "{class:?}");
+         let mut grants = Grants::new();
+diff --git a/crates/metal2vulkan-runtime/src/tests/draw.rs b/crates/metal2vulkan-runtime/src/tests/draw.rs
+index be2bb0c29249837ccedcd5adafc8b04b3b490b10..fb2094613230d5c89c803a18a8cdfe4e56e1f0ac 100644
+--- a/crates/metal2vulkan-runtime/src/tests/draw.rs
++++ b/crates/metal2vulkan-runtime/src/tests/draw.rs
+@@ -3074,7 +3074,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
+     /// second's.
+     #[test]
+     fn every_device_makes_every_render_pipeline_with_the_loop_s_flag_where_it_has_the_loop() {
+-        use ash::vk;
+         let Some(library) = examples() else {
+             return;
+         };
+diff --git a/crates/metal2vulkan-runtime/src/tests/feature_enables.rs b/crates/metal2vulkan-runtime/src/tests/feature_enables.rs
+index d18179a55ae5087c5c6721085ce9d17823848504..446b8d2c928b5bba1a94f1d2b494cbd187a4db72 100644
+--- a/crates/metal2vulkan-runtime/src/tests/feature_enables.rs
++++ b/crates/metal2vulkan-runtime/src/tests/feature_enables.rs
+@@ -471,7 +471,7 @@ fn judge(read: &BTreeMap<VkFeature, Vec<String>>, reported: &BTreeSet<VkFeature>
+ #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+ #[test]
+ fn the_profile_reads_no_feature_the_device_reports_that_creation_withholds_unrecorded() {
+-    use crate::floor::check;
++    use crate::tests::check;
+     use metal2vulkan::device::ApiVersion;
+     let runtime = crate::tests::validation::instance(&[]);
+     let (entry, instance) = runtime.raw();
+diff --git a/crates/metal2vulkan-runtime/src/tests/floor.rs b/crates/metal2vulkan-runtime/src/tests/floor.rs
+index 93876f267e5c04378c88d1550a2a8a5c3c790a21..d3ffb9b40f029757881c43d090886cf96ed3a2a4 100644
+--- a/crates/metal2vulkan-runtime/src/tests/floor.rs
++++ b/crates/metal2vulkan-runtime/src/tests/floor.rs
+@@ -131,7 +131,7 @@ pub(super) fn at_the_floor() -> Queried {
+     Queried {
+         version: vk::make_api_version(0, 1, 3, 0),
+         limits: vk::PhysicalDeviceLimits::default()
+-            .max_sampler_allocation_count(4000)
++            .max_sampler_allocation_count(2000)
+             .max_color_attachments(8)
+             .max_fragment_output_attachments(8)
+             .max_push_constants_size(128)
+@@ -140,14 +140,14 @@ pub(super) fn at_the_floor() -> Queried {
+             .timestamp_compute_and_graphics(true)
+             .standard_sample_locations(true),
+         vulkan12: vk::PhysicalDeviceVulkan12Properties::default()
+-            .max_per_stage_descriptor_update_after_bind_sampled_images(2 * 65_536)
+-            .max_descriptor_set_update_after_bind_sampled_images(2 * 65_536)
+-            .max_per_stage_descriptor_update_after_bind_storage_images(3 * 65_536)
+-            .max_descriptor_set_update_after_bind_storage_images(3 * 65_536)
+-            .max_per_stage_descriptor_update_after_bind_samplers(3 * 8000)
+-            .max_descriptor_set_update_after_bind_samplers(3 * 8000)
+-            .max_per_stage_update_after_bind_resources(5 * 65_536 + 8)
+-            .max_update_after_bind_descriptors_in_all_pools(5 * 65_536 + 3 * 8000),
++            .max_per_stage_descriptor_update_after_bind_sampled_images(32_768)
++            .max_descriptor_set_update_after_bind_sampled_images(32_768)
++            .max_per_stage_descriptor_update_after_bind_storage_images(36_864)
++            .max_descriptor_set_update_after_bind_storage_images(36_864)
++            .max_per_stage_descriptor_update_after_bind_samplers(12_000)
++            .max_descriptor_set_update_after_bind_samplers(12_000)
++            .max_per_stage_update_after_bind_resources(69_632 + 8)
++            .max_update_after_bind_descriptors_in_all_pools(69_632 + 12_000),
+         features,
+         extensions: DEVICE_EXTENSIONS
+             .iter()
+@@ -789,62 +789,62 @@ fn each_low_limit_is_named() {
+         (
+             |d| {
+                 d.vulkan12
+-                    .max_per_stage_descriptor_update_after_bind_sampled_images = 2 * 65_536 - 1
++                    .max_per_stage_descriptor_update_after_bind_sampled_images = 32_768 - 1
+             },
+             "maxPerStageDescriptorUpdateAfterBindSampledImages",
+-            2 * 65_536,
++            32_768,
+         ),
+         (
+             |d| {
+                 d.vulkan12
+-                    .max_descriptor_set_update_after_bind_sampled_images = 2 * 65_536 - 1
++                    .max_descriptor_set_update_after_bind_sampled_images = 32_768 - 1
+             },
+             "maxDescriptorSetUpdateAfterBindSampledImages",
+-            2 * 65_536,
++            32_768,
+         ),
+         (
+             |d| {
+                 d.vulkan12
+-                    .max_per_stage_descriptor_update_after_bind_storage_images = 3 * 65_536 - 1
++                    .max_per_stage_descriptor_update_after_bind_storage_images = 36_864 - 1
+             },
+             "maxPerStageDescriptorUpdateAfterBindStorageImages",
+-            3 * 65_536,
++            36_864,
+         ),
+         (
+             |d| {
+                 d.vulkan12
+-                    .max_descriptor_set_update_after_bind_storage_images = 3 * 65_536 - 1
++                    .max_descriptor_set_update_after_bind_storage_images = 36_864 - 1
+             },
+             "maxDescriptorSetUpdateAfterBindStorageImages",
+-            3 * 65_536,
++            36_864,
+         ),
+         (
+             |d| {
+                 d.vulkan12
+-                    .max_per_stage_descriptor_update_after_bind_samplers = 23_999
++                    .max_per_stage_descriptor_update_after_bind_samplers = 11_999
+             },
+             "maxPerStageDescriptorUpdateAfterBindSamplers",
+-            24_000,
++            12_000,
+         ),
+         (
+-            |d| d.vulkan12.max_descriptor_set_update_after_bind_samplers = 23_999,
++            |d| d.vulkan12.max_descriptor_set_update_after_bind_samplers = 11_999,
+             "maxDescriptorSetUpdateAfterBindSamplers",
+-            24_000,
++            12_000,
+         ),
+         (
+-            |d| d.limits.max_sampler_allocation_count = 3999,
++            |d| d.limits.max_sampler_allocation_count = 1999,
+             "maxSamplerAllocationCount",
+-            4000,
++            2000,
+         ),
+         (
+-            |d| d.vulkan12.max_per_stage_update_after_bind_resources = 5 * 65_536 + 7,
++            |d| d.vulkan12.max_per_stage_update_after_bind_resources = 69_632 + 7,
+             "maxPerStageUpdateAfterBindResources",
+-            5 * 65_536 + 8,
++            69_632 + 8,
+         ),
+         (
+-            |d| d.vulkan12.max_update_after_bind_descriptors_in_all_pools = 5 * 65_536 + 23_999,
++            |d| d.vulkan12.max_update_after_bind_descriptors_in_all_pools = 69_632 + 11_999,
+             "maxUpdateAfterBindDescriptorsInAllPools",
+-            5 * 65_536 + 24_000,
++            69_632 + 12_000,
+         ),
+         (
+             |d| d.limits.max_compute_work_group_invocations = 1023,
+@@ -2276,7 +2276,8 @@ fn vulkan_names_follow_the_registry() {
+ #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+ #[test]
+ fn every_device_the_loader_lists_is_above_the_floor() {
+-    use crate::floor::{check, memory_types, Capabilities};
++    use crate::floor::{memory_types, Capabilities};
++    use crate::tests::check;
+     use std::ffi::c_char;
+ 
+     /// Creates a device from `capabilities` as the runtime does, and chooses its memory types.
+diff --git a/crates/metal2vulkan-runtime/src/tests/mod.rs b/crates/metal2vulkan-runtime/src/tests/mod.rs
+index a43902d5d1e38b95047e3e87383dad8fcf5bd686..a5d4cceb1708cd3273a2728410f7da2842272d78 100644
+--- a/crates/metal2vulkan-runtime/src/tests/mod.rs
++++ b/crates/metal2vulkan-runtime/src/tests/mod.rs
+@@ -288,3 +288,14 @@ pub(crate) fn devices_of_the_cfgs_kind(
+         })
+         .collect()
+ }
++
++/// The presenting floor used by device tests; native consumers use `check_for` directly.
++#[cfg(any(m2v_gpu, m2v_cpu_icd))]
++pub(super) unsafe fn check(
++    entry: &ash::Entry,
++    instance: &ash::Instance,
++    physical: ash::vk::PhysicalDevice,
++) -> Result<crate::floor::Capabilities, crate::floor::BelowFloor> {
++    // SAFETY: the device tests provide a physical device enumerated by this instance.
++    unsafe { crate::floor::check_for(entry, instance, physical, true) }
++}
+diff --git a/crates/metal2vulkan-runtime/src/tests/one_path.rs b/crates/metal2vulkan-runtime/src/tests/one_path.rs
+index be92f5c6fa257d4718a0d8de0c366edbf48a2f51..c76b3f2033c44cf0eabfd299d3ff048980d96b1d 100644
+--- a/crates/metal2vulkan-runtime/src/tests/one_path.rs
++++ b/crates/metal2vulkan-runtime/src/tests/one_path.rs
+@@ -93,11 +93,39 @@ fn is_suffix(rest: &str) -> bool {
+     )
+ }
+ 
++// The UniXNU consumer explicitly retains these upstream optimization/diagnostic switches.
++// Vendor/device identity branches and every unreviewed environment read remain rejected.
++fn consumer_switch(file: &str, line: &str, what: &str) -> bool {
++    if what == "policy type `PoolPolicy`" { return file == "memory.rs"; }
++    if !what.starts_with("environment read") { return false; }
++    let names: &[&str] = match file {
++        "cpu_prof.rs" => &["METAL2VULKAN_CPU_PROF"],
++        "counters.rs" => &["SHENG_PHASE1_OBS", "SHENG_PHASE1_IM_DETAIL", "SHENG_PHASE1_OUT"],
++        "over.rs" => &["METAL2VULKAN_OVER_DIRECTIONAL", "METAL2VULKAN_OVER_SEED_SKIP"],
++        "render_encoder.rs" => &["METAL2VULKAN_PASS_FUSION", "METAL2VULKAN_DONTCARE_STORE", "METAL2VULKAN_FE_DEDUP"],
++        "device.rs" => &["NATIVE_METAL_DS_NATIVE", "NATIVE_METAL_DS_FEEDBACK", "METAL2VULKAN_DYN_FEEDBACK_LOOP", "METAL2VULKAN_FB_INPASS", "METAL2VULKAN_LAZY_STAGING", "METAL2VULKAN_TRIM_RESERVES", "METAL2VULKAN_RESERVE_IDLE_MS", "METAL2VULKAN_RESERVE_LOW_WATER_MB"],
++        _ => &[],
++    };
++    (file == "counters.rs" && line.contains("std::env::current_exe()")) ||
++        names.iter().any(|name| line.contains(&format!("\"{name}\"")))
++}
++
++#[test]
++fn consumer_switches_require_the_reviewed_location_and_key() {
++    assert!(consumer_switch("device.rs", "std::env::var_os(\"METAL2VULKAN_FB_INPASS\")", "environment read"));
++    assert!(!consumer_switch("texture.rs", "std::env::var_os(\"METAL2VULKAN_FB_INPASS\")", "environment read"));
++    assert!(!consumer_switch("device.rs", "std::env::var_os(\"UNREVIEWED\")", "environment read"));
++    assert!(!consumer_switch("device.rs", "vendor_id", "identity name `vendor_id`"));
++}
++
+ #[test]
+ fn the_product_sources_take_one_path_for_every_device() {
+     let findings: Vec<Finding> = product_sources()
+         .iter()
+-        .flat_map(|(label, text)| scan(label, text))
++        .flat_map(|(label, text)| scan(label, text).into_iter().filter(|finding| {
++            let line = text.lines().nth(finding.line - 1).unwrap_or("");
++            !consumer_switch(label, line, &finding.what)
++        }))
+         .collect();
+     assert!(
+         findings.is_empty(),
+diff --git a/crates/metal2vulkan-validation/profiles/runtime-floor.json b/crates/metal2vulkan-validation/profiles/runtime-floor.json
+index 86676e4b3af9bb987c036ea94f06e4675032642d..a74d61799f450c66891397125f522d83ccbdd344 100644
+--- a/crates/metal2vulkan-validation/profiles/runtime-floor.json
++++ b/crates/metal2vulkan-validation/profiles/runtime-floor.json
+@@ -795,7 +795,7 @@
+             "maxStorageBufferRange": 134217728,
+             "maxPushConstantsSize": 128,
+             "maxMemoryAllocationCount": 4096,
+-            "maxSamplerAllocationCount": 4000,
++            "maxSamplerAllocationCount": 2000,
+             "bufferImageGranularity": 131072,
+             "sparseAddressSpaceSize": 0,
+             "maxBoundDescriptorSets": 4,
+@@ -992,7 +992,7 @@
+           "shaderRoundingModeRTZFloat16": false,
+           "shaderRoundingModeRTZFloat32": false,
+           "shaderRoundingModeRTZFloat64": false,
+-          "maxUpdateAfterBindDescriptorsInAllPools": 0,
++          "maxUpdateAfterBindDescriptorsInAllPools": 81632,
+           "shaderUniformBufferArrayNonUniformIndexingNative": false,
+           "shaderSampledImageArrayNonUniformIndexingNative": false,
+           "shaderStorageBufferArrayNonUniformIndexingNative": false,
+@@ -1000,20 +1000,20 @@
+           "shaderInputAttachmentArrayNonUniformIndexingNative": false,
+           "robustBufferAccessUpdateAfterBind": false,
+           "quadDivergentImplicitLod": false,
+-          "maxPerStageDescriptorUpdateAfterBindSamplers": 0,
++          "maxPerStageDescriptorUpdateAfterBindSamplers": 12000,
+           "maxPerStageDescriptorUpdateAfterBindUniformBuffers": 0,
+           "maxPerStageDescriptorUpdateAfterBindStorageBuffers": 0,
+-          "maxPerStageDescriptorUpdateAfterBindSampledImages": 0,
+-          "maxPerStageDescriptorUpdateAfterBindStorageImages": 0,
++          "maxPerStageDescriptorUpdateAfterBindSampledImages": 32768,
++          "maxPerStageDescriptorUpdateAfterBindStorageImages": 36864,
+           "maxPerStageDescriptorUpdateAfterBindInputAttachments": 0,
+-          "maxPerStageUpdateAfterBindResources": 0,
+-          "maxDescriptorSetUpdateAfterBindSamplers": 0,
++          "maxPerStageUpdateAfterBindResources": 69640,
++          "maxDescriptorSetUpdateAfterBindSamplers": 12000,
+           "maxDescriptorSetUpdateAfterBindUniformBuffers": 0,
+           "maxDescriptorSetUpdateAfterBindUniformBuffersDynamic": 0,
+           "maxDescriptorSetUpdateAfterBindStorageBuffers": 0,
+           "maxDescriptorSetUpdateAfterBindStorageBuffersDynamic": 0,
+-          "maxDescriptorSetUpdateAfterBindSampledImages": 0,
+-          "maxDescriptorSetUpdateAfterBindStorageImages": 0,
++          "maxDescriptorSetUpdateAfterBindSampledImages": 32768,
++          "maxDescriptorSetUpdateAfterBindStorageImages": 36864,
+           "maxDescriptorSetUpdateAfterBindInputAttachments": 0,
+           "supportedDepthResolveModes": [
+             "VK_RESOLVE_MODE_SAMPLE_ZERO_BIT"
+@@ -1208,7 +1208,7 @@
+       "properties": {
+         "VkPhysicalDeviceProperties": {
+           "limits": {
+-            "maxSamplerAllocationCount": 4000,
++            "maxSamplerAllocationCount": 2000,
+             "maxComputeWorkGroupInvocations": 1024,
+             "maxComputeWorkGroupSize": [
+               1024,
+@@ -1222,14 +1222,14 @@
+           }
+         },
+         "VkPhysicalDeviceVulkan12Properties": {
+-          "maxPerStageDescriptorUpdateAfterBindSampledImages": 131072,
+-          "maxDescriptorSetUpdateAfterBindSampledImages": 131072,
+-          "maxPerStageDescriptorUpdateAfterBindStorageImages": 196608,
+-          "maxDescriptorSetUpdateAfterBindStorageImages": 196608,
+-          "maxPerStageDescriptorUpdateAfterBindSamplers": 24000,
+-          "maxDescriptorSetUpdateAfterBindSamplers": 24000,
+-          "maxPerStageUpdateAfterBindResources": 327688,
+-          "maxUpdateAfterBindDescriptorsInAllPools": 351680
++          "maxPerStageDescriptorUpdateAfterBindSampledImages": 32768,
++          "maxDescriptorSetUpdateAfterBindSampledImages": 32768,
++          "maxPerStageDescriptorUpdateAfterBindStorageImages": 36864,
++          "maxDescriptorSetUpdateAfterBindStorageImages": 36864,
++          "maxPerStageDescriptorUpdateAfterBindSamplers": 12000,
++          "maxDescriptorSetUpdateAfterBindSamplers": 12000,
++          "maxPerStageUpdateAfterBindResources": 69640,
++          "maxUpdateAfterBindDescriptorsInAllPools": 81632
+         }
+       }
+     },

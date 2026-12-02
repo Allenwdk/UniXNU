@@ -11,17 +11,20 @@
   },
   "translator": {
     "repository": "https://github.com/UniXNU/metal2vulkan",
-    "commit": "87a869f7fc4b73265d4812c40d8cccb6a83c7b17",
+    "commit": "28b527f390dd1d74e9f58d1b92053a6bbc0fa8d4",
     "branch": "development",
-    "clone": "depth 1, blob filter, checked out source",
+    "clone": "Full history; local development merge retaining the UniXNU base; recovery bundle recorded with the integration evidence.",
     "files": {
       "README.md": "3a55bba6073a8e4f04aae8f9d5af3c0b6d52ca424c44614c63bd969fc411ca37",
       "Cargo.toml": "090d2566d14917532391d8b3c614825d4a38b4b8f86ec7bd0877072faadfccbd",
-      "crates/metal2vulkan-runtime/Cargo.toml": "1c7c553501e6db8a1ce26c965b33423a1719aedd377a10b108b5a6f1d852bd6e",
-      "crates/metal2vulkan-runtime/src/lib.rs": "7564a30f402dad0ea3592459d653e41ab929d5c5f33348b0e1d2a89a1d99ef62",
-      "crates/metal2vulkan-runtime/src/device.rs": "9c798e192934999942023cdf4bd3cd8eaead9418fb7b0069ec74de98691c1af2",
-      "crates/metal2vulkan-runtime/src/counters.rs": "ba8b7f556989bfe017f77649edb8dc9b19d5db727cd646f9f522f6ab578fd513"
-    }
+      "crates/metal2vulkan-runtime/Cargo.toml": "c3036a75d13c2b115b83533f02e0e816da14cbd7b8f3c2196357d831cbc063f2",
+      "crates/metal2vulkan-runtime/src/lib.rs": "e129bdbf3ae40589fbd80ef0a1537aa3b54f6fc92952276af6447660e1a6c577",
+      "crates/metal2vulkan-runtime/src/device.rs": "36b6b3bf80d5c626abae5039e92882a794771f96492c06bdf53516d1ff0f5cf9",
+      "crates/metal2vulkan-runtime/src/counters.rs": "ec9fb7c20b3e1f0214fdb217878db4f35bde515c9a32964d6985fec5546a079f"
+    },
+    "upstream_repository": "https://github.com/steelbrain/metal2vulkan",
+    "upstream_commit": "89fb4207967f7a354d3ae96b9d5f09d3ba852ad4",
+    "integration_base": "87a869f7fc4b73265d4812c40d8cccb6a83c7b17"
   },
   "mesa": {
     "repository": "https://gitlab.freedesktop.org/mesa/mesa",
