@@ -63,7 +63,7 @@ These repositories are device forks that track an official driver. They are link
 | Device | Driver | Repository |
 | --- | --- | --- |
 | Sony Xperia 1 II | NativeAdreno | [chardidathing/NativeAdreno](https://github.com/chardidathing/NativeAdreno) |
-| Xiaomi Pad 7 | NativeAdreno, NativeMobileDisplay | [Allenwdk/NativeAdreno](https://github.com/Allenwdk/NativeAdreno), [Allenwdk/NativeMobileDisplay](https://github.com/Allenwdk/NativeMobileDisplay) |
+| Xiaomi Pad 7 | Adreno735, NativeMobileDisplay | [Allenwdk/Adreno735](https://github.com/Allenwdk/Adreno735), [Allenwdk/NativeMobileDisplay](https://github.com/Allenwdk/NativeMobileDisplay) |
 | Nothing Phone (3a) | NativeAdreno, NativeUfs | [rootstockos/NativeAdreno](https://github.com/rootstockos/NativeAdreno), [rootstockos/NativeUfs](https://github.com/rootstockos/NativeUfs) |
 | OnePlus 6T | NativeAdreno, NativeMetal | [johnpanos/NativeAdreno](https://github.com/johnpanos/NativeAdreno), [johnpanos/NativeMetal](https://github.com/johnpanos/NativeMetal) |
 | Xiaomi 13 Pro | NativeUfs | [pubglite55/NativeUfs](https://github.com/pubglite55/NativeUfs) |
