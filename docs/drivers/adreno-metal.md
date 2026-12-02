@@ -1,5 +1,36 @@
 # AdrenoMetal
 
+Native split DS prototype: runtime patch 0095 negotiates versioned private query/begin functions with Turnip. `m2v-ds-native=1` or sibling flag `NativeAdrenoMetal.ds-native=1` selects independent optimal D32/S8 2D single-sample equal-size views. Source identities stay fixed; both images enter barriers, submission manifests and retirement. Clear/GMEM paths use their real planes, depth retains LRZ/UBWC. Unsupported pairs retain the compatibility path. The opt-in Genshin probe reports exact-plane/color mismatches and actual private begin calls; hardware qualification is pending.
+
+Private single-sample D32/S8 render targets can choose shared D32S8 storage at first paired use. Logical metadata stays separate; aspect views, later passes and blits use the same image. Placements are immutable after first GPU use or descriptor export. Pipeline variants cover single-aspect passes. Runtime patch 0094 and the shared-storage regression compare exact pixels with ordinary combined rendering: both direct paths record zero compatibility copies. `m2v-ds-shared=0` or sibling marker `NativeAdrenoMetal.ds-shared-disabled` restores independent placement.
+
+Runtime patch 0093 provides native depth/stencil feedback for comparison with `m2v-ds-feedback=1`; shadows remain the default. It covers image usage, static/dynamic pipeline flags, both attachment layouts and full render-boundary ordering. The alternating Linux ICD regression compares complete color hashes and copy traffic for depth and unsigned stencil reads. Uke GMEM behavior and frame-time qualification are pending.
+
+Separate depth/stencil copies honor per-aspect Load/Store actions and rounded regions. Adjacent passes with the same owned pair in one command buffer retain packed contents. Other encoders, events, changed attachments and commit materialize writes; imported and alias-capable storage uses immediate writeback. Source ownership survives early frontend release. Process-start controls `NATIVE_METAL_DS_PRUNE=0` and `NATIVE_METAL_DS_CONTINUE=0` restore the reference paths; the C ABI exposes copy-command, payload-byte and reuse counts.
+
+Depth/stencil reads within a render pass use per-draw GPU shadows, refreshed after barriers, with one copy region per aspect. Unity's explicit ShaderRead | RenderTarget allocation for compressed assets keeps its Metal metadata while allocating the native sampling image; an actual render pass using that compressed image is refused.
+
+Separate Depth32Float and Stencil8 attachments use a per-queue packed D32S8 image with GPU plane copies before and after the pass. Pipeline formats and attachment sampling are normalized; Load/Clear/Store and pixels outside the rounded render band are preserved. Single-sample, non-layered passes without resolves are supported. Unknown usage on compressed textures enables sampling and format views, without requesting attachment writes.
+
+Releasing an enqueued, uncommitted frontend command buffer removes its runtime FIFO reservation before dropping the handle. Committed work retains its queue order and callbacks. The queue regression covers 128 reservation/release cycles and an already-committed follower behind a discarded head; the Uke Genshin candidate awaits hardware qualification.
+
+iPadOS NV12/P010 imports use a weak cache in application clients and BackBoard. Import ownership retains the IOSurface mapping; only in-flight compositing or YCbCr conversion marks it in use. Cached textures therefore allow completed frames to return to their pool. Conversion callbacks retain the source through GPU completion and balance use counts on every failure path. The original surface-import C ABI remains available alongside the callback-aware entry point.
+
+The Linux regression executes the actual frontend import/cache-hit function against cached NV12/P010 surfaces. The Rust source-use tests cover 10,000 reuse cycles, overlapping completion, caller release and failure before submission. Uke hardware playback qualification is pending for this revision.
+
+Uke accepts older metallib layouts with no extended-header tag list. Section offsets bound an existing header, and metadata and bitcode hash validation remain enabled. Consumer patches are replayed in a source checkout keyed by the translator pin and patch content; unrelated experimental checkouts remain separate.
+
+The temporary Phigros font sampler, atlas snapshots and diagnostic logs have been removed after device acceptance. Offline regressions retain coverage for the command-buffer lock and glyph-upload blit fixes; the recorded device evidence remains archived.
+
+Both buffer-to-texture and texture-to-buffer blit overloads with `options:MTLBlitOptionNone` now use the existing validated copy path. Unity uses the options selector for dynamic glyph atlas updates; leaving that selector unimplemented retained its initialized atlas bytes. Nonzero aspect/layout options use the runtime's validated options API. Linux recording peers check the actual overloads, and the Metal suite tests an offset, row-padded A8 subregion round trip.
+
+Command-buffer callbacks and counted IOSurface retirement use separate private mutexes instead of the public Objective-C object monitor. Applications may hold the command buffer monitor while waiting for completion. Scheduled and completed handlers run outside the private mutex, and scheduling state is atomic. The Linux monitor reproducers execute the actual scheduling and retirement methods, including empty/shared surface lists and repeated cleanup; the Metal host scheduling suite covers successful and refused commands under a caller-held monitor.
+
+The bridge builds against the metal2vulkan `87a869f7` development commit and the project build tree recorded in `scripts/data/gpu-metal-vulkan-inputs.json`. Metal memoryless attachments use private backing with attachment-only access. The upstream runtime reports gaps for tile dispatch and combined YCbCr and XR10 IOSurface textures. Individual IOSurface planes with supported formats use the runtime's buffer-backed textures.
+
+Turnip vertex binding checks command-substream allocation before writing packets. Allocation failures invalidate recording with the original error. `scripts/check-turnip-vertex-allocation.py` exercises the actual function with failing and successful allocation peers. Reused builds must have the selected source directory in Meson's source identity.
+
+With `diag=1`, recovery diagnostics match the runtime's public `Degradation::DeviceRecovered.code()`, including the `metal2vulkan-degrade-` prefix. Recovered-object refusals also preserve the first loss's source location. Recovery and resource lifetime are unchanged.
 ::: warning LLM-Docs progress and PR requirement
 Before modifying `AdrenoMetal` or submitting a GPU pull request, check [UniXNU/LLM-Docs](https://github.com/UniXNU/LLM-Docs) for current progress, boot arguments, known limits, and previous findings. Any GPU pull request must update `UniXNU/LLM-Docs` and cross-link both pull requests per [CONTRIBUTING.md](https://github.com/UniXNU/LLM-Docs/blob/main/CONTRIBUTING.md).
 :::
@@ -11,7 +42,7 @@ AdrenoMetal publishes a Metal device through `MTLAddDevice`. It translates AIR t
 AdrenoMetal builds against the `UniXNU/metal2vulkan` fork (`development` branch).
 Its source revision and file checksums are pinned in
 `scripts/data/gpu-metal-vulkan-inputs.json`. The UniXNU runtime and translator
-changes live in the fork with zero carried patches under `drivers/AdrenoMetal/bridge/patches`.
+changes use the pinned fork plus the ordered runtime patches recorded by `scripts/build-adreno-metal-bridge.py`. Uke also retains patches 0087–0094 for pipeline publication, argument layout and optional metallib headers.
 
 ```sh
 python3 scripts/check-metal2vulkan-pin.py --latest
@@ -170,6 +201,22 @@ With `diag=1`, encoding batch end records (type 14, phase 3) store encoding-thre
 
 The Darwin backend selects cached-coherent memory only when the kernel advertises `NativeAdrenoParamsOwnedCoherent`, matching its CPU mapping mode. Calibrated timestamps use the native GMU timestamp ABI after a successful monotonic clock probe. DEBUG logs record both capability sources. The local coherent-memory test profile requires `gpu-owned-coherent=1`; device rendering remains to be qualified.
 
+A comparison package can carry the read-only `NativeAdrenoMetal.ds-feedback` marker beside the bundle to enable native feedback with the same executable and kernel arguments; Uke already uses 999 command-line bytes.
+
+Comparison flag files read their first byte: `1` selects the switch and `0` resets it. Packages explicitly replace the value because addon staging retains unlisted Data files.
+
+## iPadOS scheduling and shared compilation
+
+The iPadOS plugin defaults to triple buffering, refresh-relative compositor
+wakeups and Core Image kernels. Disable with `ca-triple-buffer=0`,
+`ca-free-wakeup=0`, or restore MPS with `ci-mps=1`. Runtime method signatures are
+validated and display timing state is stored per display.
+
+The Uke kernel publishes a read-only system shader-cache view beside the plugin.
+BackBoard and its worker publish readable cache entries; applications consult this
+layer before recompiling and write only their own cache. `gpu-prime-system=0`
+restores the original paths. The matching kernel cache-view patch is required.
+
 ## Compositor worker scheduling
 
-The render server installs user-interactive QoS before each runtime worker is ready. Once the encoder adopts CoreAnimation's Mach scheduling policy, it transfers that policy to the four runtime workers. Thread rights are bounded and failed applications are retried. The Darwin fence watcher inherits its requesting thread's QoS and relative priority. Ordinary clients, compiler threads and cache helpers keep their scheduling behavior. The additive `nmb_device_open_with_worker_start` accepts a process-lifetime, thread-safe callback; the original open function remains available.
+The render server assigns user-interactive host QoS before each runtime worker reports ready. Submission, completion, pool allocation and retirement use that class. The Darwin fence watcher inherits its requesting thread's QoS and relative priority. Other clients use default scheduling; compiler and cache helpers retain their own policies. `nmb_device_open_with_worker_start` accepts a process-lifetime, thread-safe startup callback that returns promptly. The original open function keeps default scheduling.

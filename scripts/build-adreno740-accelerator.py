@@ -78,6 +78,12 @@ while i < len(args):
 cmd += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unnecessary-virtual-specifier', '-Wno-c99-designator',
         '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion', '-Wno-overloaded-virtual',
         '-I', str(ROOT / '.cache/xnu-work/osfmk')]
+# The accepted iPadOS frontend header predates the upstream base-name macro.
+# Its audited class is still IOAcceleratorES; supply the macro without changing
+# the signed Metal addon or replacing its ABI declaration.
+abi_header = ROOT / 'drivers/AdrenoMetal/OriginalAcceleratorABI.h'
+if BUILD == '24A446' and 'NATIVE_ACCELERATOR_BASE' not in abi_header.read_text():
+    cmd.append('-DNATIVE_ACCELERATOR_BASE=IOAcceleratorES')
 subprocess.run(cmd, cwd=record['directory'], check=True)
 
 raw = obj.read_bytes()
@@ -121,7 +127,7 @@ else:
     asm.write_text(''.join(f'.globl {n}\n.set {n}, {a:#x}\n' for n, a in sorted(bindings.items()) if n in undefined))
 run(['xcrun', 'clang', '-target', TRIPLE, '-isysroot', sdk, '-c', asm, '-o', OUT / 'original-bindings.o'])
 
-llvm = Path(run(['brew', '--prefix', 'llvm'], text=True).strip()) / 'bin'
+llvm = Path('/usr/bin') if sys.platform.startswith('linux') else Path(run(['brew', '--prefix', 'llvm'], text=True).strip()) / 'bin'
 late = OUT / 'NativeAdrenoAccelerator.late.o'
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
      '--globalize-symbol=__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp', obj, late])

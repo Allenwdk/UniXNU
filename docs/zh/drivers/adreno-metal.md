@@ -1,8 +1,34 @@
 # AdrenoMetal
 
+原生分离DS原型：补丁0095与Turnip协商版本化的私有查询／begin入口，`m2v-ds-native=1`或旁置标记`NativeAdrenoMetal.ds-native=1`启用。当前覆盖独立optimal D32／S8、2D单采样、单mip／layer且同尺寸view。保留原纹理身份，两图分别参与屏障、提交清单与退役；清除／GMEM路径访问各自平面，LRZ／UBWC随深度图。不支持的组合沿用兼容路径。可选原神启动自检记录逐位深度／模板、颜色差异与实际私有begin次数；实机资格待验。
+
+Private单采样D32／S8渲染纹理可在首次配对时共用D32S8存储。逻辑元数据仍独立，aspect视图、后续pass及blit直接使用同一图像。首次GPU使用或描述符导出后存储固定；管线变体支持单独深度／模板pass。补丁0094与共用存储回归对照普通组合附件，逐像素一致且两条直接路径的兼容复制均为0。`m2v-ds-shared=0`或旁置标记`NativeAdrenoMetal.ds-shared-disabled`恢复独立分配。
+
+运行时补丁 0093 提供 `m2v-ds-feedback=1` 原生深度／模板反馈对照，默认仍用快照。实现包含图像用途、静态／动态管线标志、两面附件布局和完整渲染边界排序。Linux ICD 交错回归比较深度和无符号模板读取的完整颜色哈希与复制流量；Uke 的 GMEM 行为与帧时间待实机验证。
+
+分离深度／模板按各 aspect 的 Load／Store 和舍入区域裁剪复制。同一命令缓冲内连续使用同一独立纹理对时保留组合图像；换附件、其他编码器、事件与 commit 前回写。导入及可别名存储及时回写，原纹理所有权覆盖前端提前释放。进程启动时可用 `NATIVE_METAL_DS_PRUNE=0`、`NATIVE_METAL_DS_CONTINUE=0` 恢复参考路径；C 接口提供复制命令数、载荷字节与复用次数。
+
+渲染过程中读取深度／模板附件时，经 GPU 快照获取当前内容，屏障后刷新；深度和模板分别使用复制区间。Unity 为压缩资源显式设置 ShaderRead | RenderTarget 时，前端保留 Metal 元数据，底层分配原生采样图像；实际将该压缩图像用作渲染附件时仍返回错误。
+
+分离的 Depth32Float／Stencil8 附件由每队列的 D32S8 临时图像承载；渲染前后以 GPU 分面复制加载、回写。管线格式与附件采样同步转换，保留 Load／Clear／Store 及渲染带外的像素。当前支持单采样、非分层且无 resolve 的 pass。压缩纹理的 Unknown usage 仅启用采样和格式视图，显式附件写用途继续按原路径校验。
+
+前端释放已 enqueue、尚未 commit 的命令缓冲时，先撤销 runtime FIFO 预留，再释放句柄。已提交工作保留原队列顺序和回调。回归覆盖 128 次预留／释放及被放弃队头后的已提交命令推进；Uke 原神修复候选待实机验证。
+
+
+命令缓冲的回调状态与 IOSurface 计数列表分别使用私有互斥锁。调用方持有公开对象锁等待完成时，调度与退役继续推进；回调和表面释放在锁外执行。Linux 回归执行真实 `didSchedule` 与 `disown`，覆盖空／共享表面列表和重复清理。
+iPadOS 的 NV12／P010 视频导入在应用客户端和 BackBoard 中均使用弱缓存。导入对象保留 IOSurface 映射，实际在途合成和 YCbCr 转换单独持有使用计数，GPU 完成后归还。纹理缓存保留时，已完成的视频帧仍可回到帧池。异步转换回调保留源映射，提交前失败和回调注册失败均配平使用计数。原表面导入 C ABI 保留，新增带使用计数回调的入口。
+
+| 回归 | 覆盖 |
+| --- | --- |
+| Linux 前端实际函数 | 导入与缓存命中；旧版客户端强缓存及显示进程长期占用计数均失败 |
+| Rust 源表面租约 | 10,000 帧复用、交叠完成、跨线程释放、调用方先释放、提交前失败、回调注册失败 |
+| Uke 实机 | 当前修订待长播验收 |
+
 ::: warning LLM-Docs 进度与 PR 同步要求
 修改 `AdrenoMetal` 或提交 GPU 相关 PR 前，先查阅 [UniXNU/LLM-Docs](https://github.com/UniXNU/LLM-Docs) 中的当前进度、启动参数、已知边界和历史结论。提交 GPU 相关 PR 时必须按 [CONTRIBUTING.md](https://github.com/UniXNU/LLM-Docs/blob/main/CONTRIBUTING.md) 同步更新 `UniXNU/LLM-Docs` 并在两个 PR 中互链。
 :::
+
+桥接层使用 metal2vulkan development 提交 `87a869f7`，实际构建源码树锁定在 `scripts/data/gpu-metal-vulkan-inputs.json`。Metal memoryless 附件由私有纹理承载，只允许用作渲染附件。上游 runtime 暂缺 tile dispatch 及组合 YCbCr、XR10 IOSurface 纹理接口。格式受支持的单张 IOSurface 平面通过上游的 buffer-backed texture 接入。
 
 启用 `diag=1` 时，编码批次结束记录（类型 14、阶段 3）的 `d` 字段保存编码线程使用的 CPU 微秒数。将它与配对开始、结束记录的实际耗时比较，可区分计算与等待。`TUC` 行记录 Turnip BO 缓存的查询、命中、插入、淘汰和完整清空次数。
 
@@ -10,7 +36,7 @@ AdrenoMetal 通过 `MTLAddDevice` 发布 Metal 设备。metal2vulkan 将 AIR 翻
 
 ## development runtime 接入
 
-AdrenoMetal 基于 `UniXNU/metal2vulkan` 仓库的 `development` 分支构建，源码版本和校验值记录在 `scripts/data/gpu-metal-vulkan-inputs.json`。UniXNU 的 runtime 与翻译器改动直接维护在该 fork 中，`drivers/AdrenoMetal/bridge/patches` 不再携带补丁文件。
+AdrenoMetal 基于 `UniXNU/metal2vulkan` 仓库的 `development` 分支构建，源码版本和校验值记录在 `scripts/data/gpu-metal-vulkan-inputs.json`。构建按 `scripts/build-adreno-metal-bridge.py` 重放有序 runtime 补丁；Uke 同时保留 0087–0092 的 pipeline 发布、参数布局与可选 metallib 扩展头修复。
 
 ```sh
 python3 scripts/check-metal2vulkan-pin.py --latest
@@ -146,6 +172,24 @@ python3 scripts/check-native-metal-frontend-host.py
 
 Darwin后端依据`NativeAdrenoParamsOwnedCoherent`枚举cached/coherent内存，与CPU映射模式保持一致。校准时间戳在原生GMU时钟探测成功后启用。DEBUG日志记录内存和时钟能力来源。本地一致性内存测试配置需要`gpu-owned-coherent=1`，渲染仍待实机验证。
 
+设备CommandLine已达999B时，对照包可在插件旁携带只读标记`NativeAdrenoMetal.ds-feedback`，使用相同二进制开启native，无须改变内核参数。
+
+对照开关文件按首字节读取：`1`选择，`0`复位。addon安装保留未列出的Data文件，因此镜像始终显式写入0／1，避免切换后沿用旧状态。
+
+## iPadOS 合成调度与共享编译
+
+| 功能 | iPadOS 默认 | 回退 |
+| --- | --- | --- |
+| Core Animation 三缓冲 | 开启 | `ca-triple-buffer=0` |
+| 按帧起点计算合成唤醒 | 开启；逐屏保存状态，核对运行时方法 ABI | `ca-free-wakeup=0` |
+| Core Image 自身内核 | 开启；显式环境配置优先 | `ci-mps=1` 恢复 MPS |
+| 系统着色器只读缓存 | BackBoard／worker 发布，应用读取并写自身缓存 | `gpu-prime-system=0` |
+
+Uke 配套内核将 mobile 缓存目录以只读视图显示在插件旁。缓存保留版本、
+构建身份、哈希、所有者和权限检查；既有 worker 发布及 BackBoard 热合并继续工作。
+默认构建须配套缓存视图补丁。24A446 的更新接口为 `void(pointer, bool)`，
+空闲屏幕保持 QuartzCore 原唤醒时间。实机性能以配对镜像的测试记录为准。
+
 ## 合成工作线程调度
 
-渲染服务在四个runtime工作者就绪前设置user-interactive QoS。编码线程取得CoreAnimation的Mach调度策略后，将该策略传给runtime工作者；线程权利数量有界，设置失败会重试。Darwin围栏watcher继承请求线程的QoS和相对优先级。普通客户端、编译及缓存辅助线程保持原调度行为。新增 `nmb_device_open_with_worker_start` 接收进程生命周期内有效的线程安全回调，原入口继续保留。
+渲染服务在 GPU runtime 四个工作线程报告就绪前设置 user-interactive QoS，覆盖提交、完成、内存池分配和退役。Darwin 围栏 watcher 继承请求线程的 QoS 与相对优先级。其他客户端沿用默认调度；编译和缓存辅助线程保持各自策略。C 桥接入口 `nmb_device_open_with_worker_start` 接收进程生命周期内有效、线程安全且迅速返回的启动回调；原入口行为保持。

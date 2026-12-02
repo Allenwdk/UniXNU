@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check the translator source the native Metal bridge builds from against upstream, by git alone.
 
-1. The pin (scripts/data/gpu-metal-vulkan-inputs.json) is a commit of the upstream branch it names (master when it names none); with
-   --latest, that branch's tip (fetched now).
+1. The selected upstream commit belongs to its branch; --latest requires its tip.
+   A local integration pin must contain both that commit and its recorded integration base.
 2. The checkout (.cache/gpu-reference/metal2vulkan) is at the pin.
 3. The recorded patches (the list build-adreno-metal-bridge.py applies) apply in order to the pin's own tree, in a scratch index, with no
    three-way merge and no fuzz.
@@ -51,13 +51,18 @@ patches = [directory / name for name in names]
 
 # Runtime checkouts fetched by hash need not have an origin remote.
 # Verify against the repository in the selected pin record.
-git('fetch', '-q', inputs['repository'], '+refs/heads/%s:refs/remotes/upstream/%s' % (branch, branch))
+repository = inputs.get('upstream_repository', inputs['repository'])
+upstream = inputs.get('upstream_commit', pin)
+git('fetch', '-q', repository, '+refs/heads/%s:refs/remotes/upstream/%s' % (branch, branch))
 tip = git('rev-parse', 'upstream/' + branch).stdout.strip()
-if git('merge-base', '--is-ancestor', pin, 'upstream/' + branch, check=False).returncode:
-    fail('pin %s is no commit of upstream %s' % (pin, branch))
-behind = int(git('rev-list', '--count', '%s..upstream/%s' % (pin, branch)).stdout)
-if args.latest and pin != tip:
-    fail('pin %s is %d commits behind upstream %s %s' % (pin[:12], behind, branch, tip[:12]))
+if git('merge-base', '--is-ancestor', upstream, tip, check=False).returncode:
+    fail('selected upstream %s is not on %s' % (upstream, branch))
+for ancestor in (upstream, inputs.get('integration_base', upstream)):
+    if git('merge-base', '--is-ancestor', ancestor, pin, check=False).returncode:
+        fail('integration pin %s does not contain %s' % (pin, ancestor))
+behind = int(git('rev-list', '--count', '%s..%s' % (upstream, tip)).stdout)
+if args.latest and upstream != tip:
+    fail('selected upstream %s is %d commits behind %s %s' % (upstream[:12], behind, branch, tip[:12]))
 head = git('rev-parse', 'HEAD').stdout.strip()
 if head != pin:
     fail('checkout at %s, pin %s' % (head, pin))

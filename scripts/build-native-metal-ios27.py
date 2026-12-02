@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Build and sign the standalone NativeMetal bundle for Uke iPadOS 27."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE = 'NativeAdrenoMetalV2'
+IDENTIFIER = 'org.unixnu.NativeAdrenoMetalV2'
+AIR_WORKER = 'NativeAdrenoShaderCacheWorker'
+MESA_LIBS = (
+    'freedreno/ir3/libfreedreno_ir3.a',
+    'freedreno/isa/libir3encode.a',
+    'freedreno/isa/libir3decode.a',
+    'freedreno/common/libfreedreno_common.a',
+    'compiler/nir/libnir.a',
+    'compiler/isaspec/libisaspec.a',
+    'compiler/libcompiler.a',
+    'util/libmesa_util.a',
+    'c11/impl/libmesa_util_c11.a',
+    'util/libmesa_util_simd.a',
+    'util/blake3/libblake3.a',
+)
+PAC_SYMBOLS = (
+    'pthread_create', '_tlv_atexit', 'atexit', '__cxa_atexit',
+    '_dyld_register_func_for_add_image', '_Unwind_Backtrace', 'dlsym',
+)
+
+
+def run(*args, **kwargs):
+    subprocess.run([str(arg) for arg in args], check=True, **kwargs)
+
+
+def read(*args):
+    return subprocess.check_output([str(arg) for arg in args], text=True).strip()
+
+
+def sign(path, identifier):
+    run('codesign', '--force', '--sign', '-', '--pagesize', '4096', '--identifier', identifier, path)
+    run('codesign', '--verify', '--strict', path)
+    detail = subprocess.run(['codesign', '--display', '--verbose=4', str(path)], text=True,
+                            capture_output=True, check=True).stderr
+    cdhash = re.search(r'^CDHash=([a-f0-9]{40})$', detail, re.M)
+    if cdhash is None or not re.search(r'^Page size=4096$', detail, re.M):
+        sys.exit(f'{path} requires a 4 KiB signature and a primary CDHash')
+    return cdhash[1]
+
+
+def stage_air_seed(args, bundle, compiler):
+    if not args.air_seed_libraries:
+        return None
+    if not args.air_seed_compiler:
+        sys.exit('AIR seed libraries require a host NativeMetal precompiler')
+    revision = re.search(r'kRevision = "([^"]+)"',
+                         (compiler / 'src/air_to_nir_cabi.cpp').read_text())[1].encode()
+    seed = bundle / 'air-cache'
+    with tempfile.TemporaryDirectory(dir=bundle.parent) as directory:
+        cache = Path(directory) / 'air-cache'
+        reports = []
+        for library in args.air_seed_libraries:
+            command = (args.air_seed_compiler.resolve(), library.resolve(), '--cache-dir', cache,
+                       '--chip', '0x43030b00', '--fs-desc-set-1')
+            cold = json.loads(read(*command))
+            warm = json.loads(read(*command))
+            if not warm.get('pass_fc0') or warm['cache_hits'] != warm['pass_fc0'] or warm['cache_stores']:
+                sys.exit(f'Cannot reproduce the precompiled AIR entries for {library}')
+            with library.open('rb') as file:
+                digest = hashlib.file_digest(file, 'sha256').hexdigest()
+            reports.append(dict(library=library.name, sha256=digest, cold=cold, warm=warm))
+
+        entries = sorted(cache.rglob('*.nmir3'))
+        manifest = hashlib.sha256()
+        for entry in entries:
+            data = entry.read_bytes()
+            chip, payload_size, rev_size = struct.unpack_from('<III', data, 12)
+            if (data[:4] != b'NMAC' or chip != 0x43030b00 or payload_size != len(data) - 128
+                    or data[128:128 + rev_size] != revision
+                    or data[64:96].hex() != entry.stem
+                    or hashlib.sha256(data[:96] + data[128:]).digest() != data[96:128]):
+                sys.exit(f'AIR seed entry does not match the target compiler: {entry.name}')
+            manifest.update(entry.relative_to(cache).as_posix().encode())
+            manifest.update(hashlib.sha256(data).digest())
+        if seed.exists():
+            shutil.rmtree(seed)
+        cache.rename(seed)
+    return dict(entry_count=len(entries), manifest_sha256=manifest.hexdigest(), inputs=reports)
+
+
+def prepare_mesa(mesa_git, mesa_build, sdk, pin, mesa_libs):
+    mesa_source = ROOT / '.cache' / ('native-metal-mesa-' + pin['mesa_commit'][:12])
+    tree = read('git', '-C', mesa_git, 'rev-parse', pin['mesa_commit'] + '^{tree}')
+    if tree != pin['mesa_tree']:
+        sys.exit('Mesa Git object differs from the NativeMetal source pin')
+    if not mesa_source.is_dir():
+        with tempfile.TemporaryDirectory(dir=mesa_source.parent) as temporary:
+            staging = Path(temporary) / 'source'
+            staging.mkdir()
+            with subprocess.Popen(['git', '-C', str(mesa_git), 'archive', pin['mesa_commit']],
+                                  stdout=subprocess.PIPE) as archive:
+                run('tar', '-xf', '-', '-C', staging, stdin=archive.stdout)
+                if archive.wait() != 0:
+                    sys.exit('Could not extract the pinned Mesa source')
+            (staging / '.unixnu-tree').write_text(tree + '\n')
+            staging.rename(mesa_source)
+    if (mesa_source / '.unixnu-tree').read_text().strip() != tree:
+        sys.exit('Mesa source cache differs from the requested pin')
+
+    cache_tools = ROOT / '.cache/mesa-venv/bin'
+    meson = cache_tools / 'meson'
+    if not (mesa_build / 'build.ninja').is_file():
+        cross = mesa_build.with_suffix('.cross')
+        cross.parent.mkdir(parents=True, exist_ok=True)
+        clang, clangxx, ar, strip = (
+            read('xcrun', '--sdk', 'iphoneos', '--find', tool)
+            for tool in ('clang', 'clang++', 'ar', 'strip')
+        )
+        flags = ['-target', 'arm64e-apple-ios27.0', '-isysroot', str(sdk), '-fstack-protector-strong']
+        cross.write_text(
+            f"[binaries]\nc = {clang!r}\ncpp = {clangxx!r}\nobjc = {clang!r}\n"
+            f"ar = {ar!r}\nstrip = {strip!r}\npkg-config = '/usr/bin/false'\n"
+            "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
+            "[properties]\nneeds_exe_wrapper = true\n[built-in options]\n"
+            f"c_args = {[*flags, '-D_DARWIN_C_SOURCE']!r}\ncpp_args = {flags!r}\nobjc_args = {flags!r}\n"
+            + ''.join(f"{lang}_link_args = {[*flags, '-Wl,-fixup_chains']!r}\n"
+                      for lang in ('c', 'cpp', 'objc'))
+        )
+        run(meson, 'setup', mesa_build, mesa_source, '--wrap-mode=nodownload', '--cross-file', cross,
+            '-Db_ndebug=true',
+            '-Dgallium-drivers=', '-Dvulkan-drivers=freedreno', '-Dfreedreno-kmds=kgsl', '-Dtools=freedreno',
+            '-Dplatforms=macos', '-Dglx=disabled', '-Degl=disabled', '-Dgbm=disabled',
+            '-Dopengl=false', '-Dgles1=disabled', '-Dgles2=disabled', '-Dllvm=disabled',
+            '-Dlibunwind=disabled', '-Dshared-glapi=disabled', '-Dxmlconfig=disabled',
+            '-Dshader-cache=disabled', '-Dbuild-tests=false', '-Dvideo-codecs=', '-Dvulkan-layers=')
+    options = json.loads((mesa_build / 'meson-info/intro-buildoptions.json').read_text())
+    if next(option['value'] for option in options if option['name'] == 'b_ndebug') != 'true':
+        sys.exit('NativeMetal iPadOS compiler requires Mesa with b_ndebug=true; choose a fresh --mesa-build path')
+    # Freedreno enables the full NIR build. Only compiler archives are built and linked.
+    run(cache_tools / 'ninja', '-C', mesa_build, *(f'src/{name}' for name in mesa_libs))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--header-sdk', required=True, type=Path)
+    parser.add_argument('--link-sdk', required=True, type=Path)
+    parser.add_argument('--mesa-build', type=Path, default=ROOT / 'build/native-metal-mesa-ios27-production')
+    parser.add_argument('--mesa-git', type=Path, default=ROOT / '.cache/mesa-work')
+    parser.add_argument('--source', type=Path, default=ROOT / 'drivers/NativeMetal')
+    parser.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1))
+    parser.add_argument('--air-seed-compiler', type=Path, help='Host nm-air-precompile for this source revision')
+    parser.add_argument('--wallpaper-trace', action='store_true', help='Log the stock Mercury snapshot input and result')
+    parser.add_argument('--wallpaper-capture', action='store_true',
+                        help='Compare one Celosia frame before and after the native MSAA resolve')
+    parser.add_argument('--wallpaper-grid-trace', action='store_true',
+                        help='Log direct compute grids for BGRA-to-R32Uint snapshot passes')
+    parser.add_argument('--air-seed-library', dest='air_seed_libraries', type=Path, action='append', default=[],
+                        help='Target IPSW metallib for the optional read-only AIR seed (repeatable)')
+    args = parser.parse_args()
+    if args.wallpaper_capture:
+        args.wallpaper_trace = True
+        args.wallpaper_grid_trace = True
+    mesa_libs = MESA_LIBS + (('freedreno/fdl/libfreedreno_layout.a',) if args.wallpaper_capture else ())
+
+    source = args.source.resolve()
+    output = ROOT / 'build/native-metal-ios27'
+    compiler = source / 'cpp/air-to-nir'
+    pm4 = source / 'cpp/pm4-a740'
+    frontend = source / 'objc/NativeAdrenoMetalV2'
+    mesa_build = args.mesa_build.resolve()
+    pin = json.loads((source / 'manifests/mesa_pin.json').read_text())
+    prepare_mesa(args.mesa_git.resolve(), mesa_build, args.link_sdk.resolve(), pin, mesa_libs)
+    mesa_info = json.loads((mesa_build / 'meson-info/meson-info.json').read_text())
+    mesa_source = Path(mesa_info['directories']['source'])
+    if (mesa_source / '.unixnu-tree').read_text().strip() != pin['mesa_tree']:
+        sys.exit('Mesa archives must be built from the pinned clean source tree')
+    libs = [mesa_build / 'src' / name for name in mesa_libs]
+    missing = [lib for lib in libs if not lib.is_file()]
+    if missing:
+        sys.exit(f'Missing Mesa compiler archive: {missing[0]}')
+
+    output.mkdir(parents=True, exist_ok=True)
+    bundle = output / f'{BUNDLE}.bundle'
+    bundle.mkdir(exist_ok=True)
+    target = ['-target', 'arm64e-apple-ios27.0']
+    clang = ['xcrun', '--sdk', 'iphoneos', 'clang']
+    clangxx = ['xcrun', '--sdk', 'iphoneos', 'clang++']
+    base = [*target, '-isysroot', args.header_sdk.resolve(), '-O2', '-fstack-protector-strong']
+    local_includes = [
+        '-I', source / 'schema/include', '-I', compiler / 'include', '-I', pm4 / 'include',
+        '-I', pm4 / 'third_party/mesa-registers/generated',
+    ]
+    mesa_includes = []
+    for parent, paths in (
+        (mesa_source, ('include', 'src', 'src/compiler', 'src/compiler/nir', 'src/freedreno',
+                       'src/freedreno/common', 'src/freedreno/ir3')),
+        (mesa_build, ('src', 'src/compiler', 'src/compiler/nir', 'src/freedreno/ir3', 'src/freedreno/isa')),
+    ):
+        for path in paths:
+            mesa_includes.extend(('-isystem', parent / path))
+    air_flags = [
+        '-DNM_AIR_HAS_MESA=1', '-DNDEBUG', '-DUTIL_ARCH_LITTLE_ENDIAN=1', '-DUTIL_ARCH_BIG_ENDIAN=0',
+        '-DHAVE_PTHREAD=1', '-DHAVE_TIMESPEC_GET=1', '-DHAVE_STRUCT_TIMESPEC=1', *mesa_includes,
+    ]
+
+    frontend_flags = ['-fobjc-arc', '-Wno-deprecated-declarations']
+    if args.wallpaper_trace:
+        frontend_flags.append('-DNM_V2_UKE_WALLPAPER_TRACE=1')
+    if args.wallpaper_grid_trace:
+        frontend_flags.append('-DNM_V2_UKE_WALLPAPER_GRID_TRACE=1')
+    if args.wallpaper_capture:
+        frontend_flags.extend(('-DNM_V2_UKE_WALLPAPER_CAPTURE=1', '-DUTIL_ARCH_LITTLE_ENDIAN=1',
+                               '-DUTIL_ARCH_BIG_ENDIAN=0', '-DHAVE_PTHREAD=1', '-DHAVE_TIMESPEC_GET=1',
+                               '-DHAVE_STRUCT_TIMESPEC=1', *mesa_includes))
+    files = [
+        *((path, air_flags) for path in sorted((compiler / 'src').glob('*.cpp'))),
+        *((path, []) for path in sorted((pm4 / 'src').glob('*.cpp'))),
+        (frontend / f'{BUNDLE}.mm', frontend_flags),
+    ]
+
+    def compile_source(entry):
+        path, flags = entry
+        obj = output / f'{path.stem}.o'
+        run(*clangxx, *base, '-std=c++20', *local_includes, *flags, '-c', path, '-o', obj)
+        return obj
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as executor:
+        objects = list(executor.map(compile_source, files))
+    boundary = output / 'RustPacBoundary.o'
+    run(*clang, *base, '-std=c11', '-c', frontend / 'RustPacBoundary.c', '-o', boundary)
+
+    target_dir = output / 'cargo'
+    env = dict(os.environ, RUSTC_BOOTSTRAP='1', IPHONEOS_DEPLOYMENT_TARGET='27.0',
+               SDKROOT=str(args.link_sdk.resolve()))
+    run('cargo', '+1.98.0', '-Z', 'build-std=std,panic_unwind', 'build', '--locked',
+        '--target', 'arm64e-apple-ios', '--target-dir', target_dir, '--release',
+        '-p', 'native-metal-v2-ffi', cwd=source, env=env)
+    raw_archive = target_dir / 'arm64e-apple-ios/release/libnative_metal_v2_ffi.a'
+    archive = output / 'libnative_metal_v2_ffi_pac.a'
+    renames = [f'--redefine-sym=_{symbol}=_nmb_pac_{symbol.lstrip("_")}' for symbol in PAC_SYMBOLS]
+    run('llvm-objcopy', *renames, raw_archive, archive)
+
+    executable = bundle / BUNDLE
+    linkmap = output / f'{BUNDLE}.map'
+    link_sdk = args.link_sdk.resolve()
+    trace_frameworks = ('-framework', 'CoreGraphics', '-framework', 'ImageIO') if args.wallpaper_trace else ()
+    run(*clangxx, *target, '-isysroot', link_sdk, '-bundle', *objects, boundary, archive, *libs,
+        '-Wl,-dead_strip', '-Wl,-fixup_chains', f'-Wl,-map,{linkmap}', '-lobjc', '-lz',
+        '-F', link_sdk / 'System/Library/PrivateFrameworks',
+        '-framework', 'Foundation', '-framework', 'Metal', '-framework', 'IOSurface',
+        '-framework', 'IOKit', '-framework', 'IOGPU', *trace_frameworks, '-o', executable)
+    run(sys.executable, ROOT / 'scripts/rust-pac-rewrite.py', executable, linkmap, archive.name, '--retag-uuid')
+    run('strip', '-x', executable)
+
+    worker_source = frontend / 'UkeAirCacheWorker.mm'
+    worker = output / AIR_WORKER
+    worker_cdhash = None
+    if worker_source.is_file():
+        worker_object = compile_source((worker_source, ['-fobjc-arc']))
+        air_objects = objects[:len(list((compiler / 'src').glob('*.cpp')))]
+        run(*clangxx, *target, '-isysroot', link_sdk, worker_object, *air_objects, *libs,
+            '-Wl,-dead_strip', '-Wl,-fixup_chains', '-lobjc', '-lz', '-o', worker)
+        run('strip', '-x', worker)
+        worker_cdhash = sign(worker, 'org.unixnu.shader-cache.worker')
+
+    (bundle / 'Info.plist').write_bytes(plistlib.dumps({
+        'CFBundleIdentifier': IDENTIFIER, 'CFBundleExecutable': BUNDLE, 'CFBundlePackageType': 'BNDL',
+        'CFBundleVersion': '1', 'CFBundleShortVersionString': '1',
+        'MinimumOSVersion': '27.0', 'NSPrincipalClass': f'{BUNDLE}Device',
+    }))
+    seed_report = stage_air_seed(args, bundle, compiler)
+    if seed_report is None and (bundle / 'air-cache').exists():
+        shutil.rmtree(bundle / 'air-cache')
+    identity = {
+        'native_metal_commit': read('git', '-C', source, 'rev-parse', 'HEAD'),
+        'mesa_commit': pin['mesa_commit'], 'mesa_tree': pin['mesa_tree'],
+        'chip_id': '0x43030b00', 'target': 'arm64e-apple-ios27.0',
+        'header_sdk': args.header_sdk.name, 'link_sdk': args.link_sdk.name,
+        'rust_toolchain': '1.98.0',
+    }
+    if seed_report is not None:
+        identity['air_seed'] = seed_report
+    if args.wallpaper_trace:
+        identity['wallpaper_trace'] = True
+    if args.wallpaper_grid_trace:
+        identity['wallpaper_grid_trace'] = True
+    if args.wallpaper_capture:
+        identity['wallpaper_capture'] = True
+    (bundle / 'gpu-build.json').write_text(json.dumps(identity, indent=2) + '\n')
+    cdhash = sign(bundle, IDENTIFIER)
+    with executable.open('rb') as file:
+        digest = hashlib.file_digest(file, 'sha256').hexdigest()
+    trust = dict(identity, cdhash=cdhash, executable_sha256=digest)
+    if worker_cdhash:
+        trust['air_worker'] = dict(cdhash=worker_cdhash, sha256=hashlib.sha256(worker.read_bytes()).hexdigest())
+    (output / 'trust.json').write_text(json.dumps(trust, indent=2) + '\n')
+    print(f'{bundle}: CDHash {cdhash}')
+
+
+if __name__ == '__main__':
+    main()

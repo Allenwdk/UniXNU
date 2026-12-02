@@ -80,7 +80,9 @@ manifest['component'] = subprocess.check_output(['git', '-C', str(ROOT / 'driver
 bridge_identity = json.loads(BRIDGE.with_suffix('.a.json').read_text())['identity']
 manifest['bridge_component'] = bridge_identity['component']
 manifest['runtime_draw_checks'] = args.check_runtime_draws
-uuid_text = subprocess.check_output(['xcrun', 'dwarfdump', '--uuid', str(TURNIP)], text=True)
+llvm_dwarfdump = shutil.which('llvm-dwarfdump')
+dwarfdump = [llvm_dwarfdump] if llvm_dwarfdump else ['xcrun', 'dwarfdump']
+uuid_text = subprocess.check_output([*dwarfdump, '--uuid', str(TURNIP)], text=True)
 turnip_uuid = re.search(r'UUID:\s+([0-9a-fA-F-]{36})', uuid_text)
 if not turnip_uuid:
     raise SystemExit('Turnip must provide a Mach-O UUID for the shader cache identity')
