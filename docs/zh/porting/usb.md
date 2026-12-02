@@ -144,6 +144,16 @@ lockdown 会话。[抓取日志](/zh/porting/log-capture)后可查看 `[usb]` �
 测试主机模式时，`usb-host=<s>` 在延时后强制进入主机模式，`usb-back=<s>` 再回到线缆决定的角色。
 设备结果按[适配记录](/zh/porting/records)记录。
 
+
+### Uke 等时传输完成服务
+
+板级轮询 xHCI 辅助中断环时，应先运行原厂等时过滤器，再运行其中断后半段。
+24A446 的过滤器读取完成事件并设置待处理标志；只调用后半段时标志保持为空。
+使用接入同一 work loop 的真实过滤中断事件源，承接原厂有界处理的重新调度请求。
+Uke ABI 记录核对 286 号槽及其 arm64e 鉴别值（`0x6a76`）。设备仓的
+`scripts/check-usb-iso-completion.py` 回放原厂过滤器与后半段，并包含旧路径负对照。
+宿主回放与实机播放、重插结果分别记录。
+
 ## 下一步
 
 有基带的设备继续[基带与移动网络](/zh/porting/baseband)，其余设备继续 [DSP、音频和电源](/zh/porting/power)。

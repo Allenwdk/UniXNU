@@ -180,15 +180,18 @@ def markdown_text(value):
 
 def render(record, repository, revision, zh=False):
     locale = int(zh)
+    # VitePress assigns an implicit "configuration" slug to field headings.
+    # Emit the explicit area anchor first when custom areas precede it.
+    areas = sorted(record['area'], key=lambda area: area['id'] != 'configuration')
     url = f'https://github.com/{repository}/blob/{revision}'
     lines = ['<div v-pre>', '', markdown_text(record['device']['summary']), '',
              ('源记录' if zh else 'Source record') + f': [porting.toml]({url}/porting.toml), `{revision}`.', '',
              ('本页按设备记录自动生成。' if zh else 'This page is generated from the device record.'), '',
              '| ' + ('部分 | 状态' if zh else 'Area | Status') + ' |', '| --- | --- |']
-    for area in record['area']:
+    for area in areas:
         title = AREAS.get(area['id'], (area['id'], area['id']))[locale]
         lines.append(f'| [{title}](#{area["id"]}) | `{area["status"]}` |')
-    for area in record['area']:
+    for area in areas:
         title = AREAS.get(area['id'], (area['id'], area['id']))[locale]
         lines += ['', f'## {title} {{#{area["id"]}}}', '', f'`{area["status"]}`', '']
         if area['components']:
