@@ -69,4 +69,4 @@
 [submodule "drivers/NativeMetal"]
 	path = drivers/NativeMetal
 	url = https://github.com/Allenwdk/NativeMetal.git
-	branch = uke/clean-20261202
+	branch = feat/a735-bringup
