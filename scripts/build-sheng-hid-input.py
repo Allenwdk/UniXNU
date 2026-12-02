@@ -1,17 +1,115 @@
 #!/usr/bin/env python3
 """Qualify an owned offline HID source against the unchanged target IOHIDDevice."""
-import hashlib,json,struct,subprocess,sys
+import hashlib,json,os,struct,subprocess,sys
 from pathlib import Path
-from kernel_target import ARCH, IOS_VERSION
-if ARCH != 'arm64' or IOS_VERSION.split('.')[0] != '17':
-    raise SystemExit('The original HID ABI builder only supports arm64 iOS 17. '
-                     'Use build-sheng-source-drivers.py for a source-interface compile audit; '
-                     'its output still requires target-family linking and runtime qualification.')
 ROOT=Path(__file__).resolve().parents[1];OUT=ROOT/'build/sheng-hid-input';OUT.mkdir(exist_ok=True)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kernel_target import ARCH, IOS_VERSION, TRIPLE
+if ARCH != 'arm64' or IOS_VERSION.split('.')[0] != '17':
+    # arm64e iPadOS 26+: compile the source driver against the public IOHIDFamily headers. The original IOHIDDevice
+    # is linked, and every owned vtable entry's PAC diversity checked, by the device's legacy display builder.
+    import importlib.util
+    import shutil
+    spec = importlib.util.spec_from_file_location('source_storage_headers', ROOT / 'scripts/prepare-storage-headers.py')
+    headers = importlib.util.module_from_spec(spec); spec.loader.exec_module(headers)
+    storage = (ROOT / 'refer/IOStorageFamily').resolve()
+    hid_tree = (ROOT / 'refer/IOHIDFamily').resolve()
+    report = headers.prepare(storage, subprocess.check_output(['git', '-C', str(storage), 'rev-parse', 'HEAD'], text=True).strip(),
+                             OUT / 'headers')
+    include = OUT / 'headers/include'
+    for source_dir, relative in ((hid_tree / 'IOHIDFamily', 'IOKit/hid'),
+                                 (hid_tree / 'IOHIDSystem/IOKit/hidsystem', 'IOKit/hidsystem')):
+        destination = include / relative
+        destination.mkdir(parents=True, exist_ok=True)
+        for header in sorted(source_dir.glob('*.h')):
+            shutil.copyfile(header, destination / header.name)
+    # The public IOHIDFamily headers include <IOKit/graphics/IOGraphicsTypes.h> for the IOGraphics types, which
+    # the xnu 12377 export headers no longer carry (and the Linux fakeroot never had). Only the named types are
+    # needed here; no IOGraphics driver is built.
+    graphics = include / 'IOKit/graphics'
+    graphics.mkdir(parents=True, exist_ok=True)
+    (graphics / 'IOGraphicsTypes.h').write_text('''// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Minimal kernel-build shim for the IOHIDFamily headers: the IOGraphics types they name, nothing else.
+#pragma once
+typedef struct { short x, y; } IOGPoint;
+typedef struct { short minx, miny, maxx, maxy; } IOGBounds;
+class IOGraphicsDevice;
+''')
+    sdk = Path(report['sdk']) / 'System/Library/Frameworks/Kernel.framework/Versions/A/Headers'
+    record = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json')
+                        .read_text().strip().rstrip(','))
+    # Public IOHIDFamily sources ship the DriverKit declaration as IIG input.
+    # Generate that declaration with the same tool XNU uses instead of requiring
+    # a proprietary SDK header or substituting an ABI-empty stub.
+    driverkit = include / 'HIDDriverKit'
+    driverkit.mkdir(exist_ok=True)
+    shutil.copyfile(hid_tree / 'IOHIDFamily/IOHIDDeviceTypes.h', driverkit / 'IOHIDDeviceTypes.h')
+    prelude = driverkit / 'iig-kernel-types.h'
+    prelude.write_text('#define KERNEL 1\n#include <stdint.h>\n#include <stddef.h>\n'
+                       '#include <IOKit/IOTypes.h>\n#include <mach/port.h>\n'
+                       '#include <HIDDriverKit/IOHIDDeviceTypes.h>\n#undef KERNEL\n')
+    iig_includes, index = [], 0
+    arguments = record['arguments']
+    while index < len(arguments):
+        if arguments[index] in ('-I', '-isystem', '-idirafter', '-isysroot'):
+            path = Path(arguments[index + 1])
+            path = path if path.is_absolute() else Path(record['directory']) / path
+            iig_includes += [arguments[index], str(path)]
+            index += 2
+        elif arguments[index].startswith('-I'):
+            iig_includes.append(arguments[index]); index += 1
+        else:
+            index += 1
+    iig = os.environ.get('IIG')
+    iig_command = ([iig] if iig else ['xcrun', 'iig']) + ['--def', str(hid_tree / 'HIDDriverKit/IOHIDDevice.iig'),
+                   '--header', str(driverkit / 'IOHIDDevice.h'),
+                   '--impl', str(driverkit / 'IOHIDDevice.iig.cpp'), '--framework-name', 'HIDDriverKit',
+                   '--', '-x', 'c++', '-std=gnu++2b', '-D__IIG=1', '-DDRIVERKIT_PRIVATE=1',
+                   '-DPRIVATE_WIFI_ONLY=1', '-D__LP64__=1', '-ffreestanding', '-I' + str(include),
+                   *iig_includes, '-I' + str(ROOT / '.cache/fakeroot/usr/include'),
+                   '-include', str(prelude)]
+    (OUT / 'IOHIDDevice.iig.command.json').write_text(json.dumps(iig_command, indent=2) + '\n')
+    subprocess.run(iig_command, cwd=record['directory'], check=True)
+    source = ROOT / 'drivers/ShengHidInput/NativeHidInput.cpp'
+    obj = OUT / 'NativeHidInput.o'
+    command, arguments, index, replaced = [], record['arguments'], 0, False
+    while index < len(arguments):
+        value = arguments[index]
+        if value == record['file']:
+            command.append(str(source)); replaced = True
+        elif value == '-o':
+            command += ['-o', str(obj)]; index += 1
+        elif value in ('-MF', '-MT', '-MQ', '-MJ'):
+            index += 1
+        elif value == '-Xclang' and arguments[index + 1].startswith('-W'):
+            index += 1
+        elif not value.startswith('-W'):
+            command.append(value)
+        index += 1
+    if not replaced:
+        raise SystemExit('Kernel compilation record does not contain its source argument')
+    # The fileset places native code before a fixed data address in the stock collection.
+    command += ['-Oz', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-c99-designator',
+                '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion', '-Wno-unnecessary-virtual-specifier',
+                '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-DNATIVE_HID_SOURCE_API=1',
+                '-I', str(include), '-idirafter', str(sdk)]
+    (OUT / 'NativeHidInput.command.json').write_text(json.dumps([str(part) for part in command], indent=2) + '\n')
+    result = subprocess.run([str(part) for part in command], cwd=record['directory'], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    (OUT / 'NativeHidInput.log').write_text(result.stdout)
+    if result.returncode:
+        raise SystemExit(result.stdout[-4000:])
+    objcopy = shutil.which('llvm-objcopy') or '/opt/unixnu-linux/llvm/bin/llvm-objcopy'
+    late = OUT / 'NativeHidInput.late.o'
+    subprocess.run([objcopy, '--remove-section=__DATA,__mod_init_func',
+                    '--globalize-symbol=__GLOBAL__sub_I_NativeHidInput.cpp', str(obj), str(late)], check=True)
+    archive = OUT / 'libShengHidInput.a'
+    archive.unlink(missing_ok=True)
+    subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(late)], check=True)
+    print(f'build-sheng-hid-input: {archive} (arm64e source only; the display builder binds the original class)')
+    raise SystemExit(0)
 sys.path.insert(0,str(ROOT/'kits/XnuPrelink'))
 from native_prelink import macho,backed_offset,exports
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kernel_target import TRIPLE
 
 def run(cmd,**kw):return subprocess.check_output([str(x) for x in cmd],timeout=90,**kw)
 def require(value,why):

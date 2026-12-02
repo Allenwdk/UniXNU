@@ -67,6 +67,13 @@ class ReferenceCacheTests(unittest.TestCase):
                 self.assertEqual(builds, ['0', '0', '1', '1'])
                 reference.main()
                 self.assertEqual(builds, ['0', '0', '1', '1'])
+                # Cross-wrapper flags do not change clang's version string or
+                # source bytes, but they do change the generated reference.
+                with patch.dict(os.environ, CROSS_EXTRA_FLAGS='-mbranch-protection=bti'):
+                    reference.main()
+                    self.assertEqual(builds, ['0', '0', '1', '1', '1', '1'])
+                    reference.main()
+                    self.assertEqual(builds, ['0', '0', '1', '1', '1', '1'])
                 final = root / 'build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf'
                 self.assertEqual(final.read_text(), '1')
 
