@@ -163,6 +163,8 @@ def main():
                         help='Compare one Celosia frame before and after the native MSAA resolve')
     parser.add_argument('--wallpaper-grid-trace', action='store_true',
                         help='Log direct compute grids for BGRA-to-R32Uint snapshot passes')
+    parser.add_argument('--harvest-fc-manifest', action='store_true',
+                        help='Record specialized AIR function-constant compiles to per-process fc-manifest.jsonl on iOS')
     parser.add_argument('--air-seed-library', dest='air_seed_libraries', type=Path, action='append', default=[],
                         help='Target IPSW metallib for the optional read-only AIR seed (repeatable)')
     args = parser.parse_args()
@@ -213,6 +215,8 @@ def main():
     ]
 
     frontend_flags = ['-fobjc-arc', '-Wno-deprecated-declarations']
+    if args.harvest_fc_manifest:
+        frontend_flags.append('-DNM_V2_HARVEST_FC_MANIFEST=1')
     if args.wallpaper_trace:
         frontend_flags.append('-DNM_V2_UKE_WALLPAPER_TRACE=1')
     if args.wallpaper_grid_trace:
@@ -289,6 +293,8 @@ def main():
     }
     if seed_report is not None:
         identity['air_seed'] = seed_report
+    if args.harvest_fc_manifest:
+        identity['fc_manifest_harvest'] = True
     if args.wallpaper_trace:
         identity['wallpaper_trace'] = True
     if args.wallpaper_grid_trace:
