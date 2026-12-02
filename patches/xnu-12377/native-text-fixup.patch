@@ -1,8 +1,8 @@
 diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
-index b5ef6a71..3d96b9ac 100644
+index ad15995a..8820e722 100644
 --- a/bsd/kern/ubc_subr.c
 +++ b/bsd/kern/ubc_subr.c
-@@ -6174,6 +6174,172 @@ cs_validate_hash(
+@@ -6174,6 +6174,189 @@ cs_validate_hash(
  	return validated;
  }
  
@@ -13,7 +13,7 @@ index b5ef6a71..3d96b9ac 100644
 + * the original bytes match, so a different file or build is left alone.
 + */
 +#include <pexpert/device_tree.h>
-+#define CS_TEXT_FIXUP_MAX 32
++#define CS_TEXT_FIXUP_MAX 64
 +#define CS_TEXT_FIXUP_BYTES 16
 +struct cs_text_fixup {
 +	char            name[64];
@@ -143,6 +143,26 @@ index b5ef6a71..3d96b9ac 100644
 +}
 +STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, cs_text_fixup_init);
 +
++static bool
++cs_text_fixup_matches_page(const struct cs_text_fixup *fixup, struct vnode *vp, memory_object_offset_t page_offset)
++{
++	return fixup->offset >= page_offset && fixup->offset - page_offset <= PAGE_SIZE - fixup->length &&
++	       vp != NULLVP && vp->v_name != NULL && strcmp(vp->v_name, fixup->name) == 0;
++}
++
++#if CHECK_CS_VALIDATION_BITMAP
++static bool
++cs_text_fixup_page_configured(struct vnode *vp, memory_object_offset_t page_offset)
++{
++	for (uint32_t i = 0; i < cs_text_fixup_count; i++) {
++		if (cs_text_fixup_matches_page(&cs_text_fixups[i], vp, page_offset)) {
++			return true;
++		}
++	}
++	return false;
++}
++#endif
++
 +/*
 + * Applies the fixups that fall in this validated page of vp. kva is a writable kernel address of the page. Returns the
 + * number of fixups written, so the caller makes the instruction cache coherent.
@@ -153,10 +173,7 @@ index b5ef6a71..3d96b9ac 100644
 +	uint32_t written = 0;
 +	for (uint32_t i = 0; i < cs_text_fixup_count; i++) {
 +		const struct cs_text_fixup *f = &cs_text_fixups[i];
-+		if (f->offset < page_offset || f->offset + f->length > page_offset + PAGE_SIZE) {
-+			continue;
-+		}
-+		if (vp == NULLVP || vp->v_name == NULL || strcmp(vp->v_name, f->name) != 0) {
++		if (!cs_text_fixup_matches_page(f, vp, page_offset)) {
 +			continue;
 +		}
 +		uint8_t *at = (uint8_t *)kva + (f->offset - page_offset);
@@ -175,6 +192,21 @@ index b5ef6a71..3d96b9ac 100644
  boolean_t
  cs_validate_range(
  	struct vnode    *vp,
+@@ -6497,8 +6680,13 @@ ubc_cs_check_validation_bitmap(
+ {
+ 	kern_return_t   kr = KERN_SUCCESS;
+ 
+-	if (!USE_CODE_SIGN_BITMAP(vp) || !UBCINFOEXISTS(vp)) {
++	/*
++	 * The bitmap survives VM-page reclamation. Revalidate the original disk
++	 * bytes and apply the fixup again whenever a configured page is paged in.
++	 */
++	if (!USE_CODE_SIGN_BITMAP(vp) || !UBCINFOEXISTS(vp) ||
++	    (optype == CS_BITMAP_SET && cs_text_fixup_page_configured(vp, offset))) {
+ 		kr = KERN_INVALID_ARGUMENT;
+ 	} else {
+ 		struct ubc_info *uip = vp->v_ubcinfo;
+ 		char            *target_bitmap = uip->cs_valid_bitmap;
 diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
 index 79f983bb..81edcc8a 100644
 --- a/osfmk/vm/vm_fault.c
