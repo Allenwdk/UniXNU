@@ -80,6 +80,15 @@
     "patches/mesa/turnip-darwin-bo-cache-trim.patch",
     "patches/mesa/turnip-m49-r21-and-abi-fixes.patch",
     "patches/mesa/mesa-darwin-os-misc-sysctl.patch",
+    "patches/mesa/turnip-diagnostic-errors.patch",
+    "patches/mesa/turnip-vertex-state-allocation.patch",
+    "patches/mesa/turnip-window-offset-check-command-space.patch",
+    "patches/mesa/turnip-darwin-thread-submit-cursor.patch",
+    "patches/mesa/turnip-panel-gmem-scissor.patch",
+    "patches/mesa/turnip-panel-gmem-scissor-grid.patch",
+    "patches/mesa/turnip-panel-gmem-linear-layout.patch",
+    "patches/mesa/turnip-panel-gmem-attachment-preservation.patch",
+    "patches/mesa/turnip-native-split-depth-stencil.patch",
     "patches/mesa/turnip-darwin-fence-watcher-qos.patch"
   ],
   "integer_fma_reference": {
@@ -93,5 +102,8 @@
       "source/s_normSubnormalF32Sig.c": "6063e5c0ee98527c1a5d728195d11ef5ccd9077515812b0380a2f1953244c861",
       "source/s_roundPackToF32.c": "aac61a425bed4e973c9e0e1fb254f74cb7c04602131509ed98513269da83e45a"
     }
+  },
+  "integrated_patches": {
+    "patches/mesa/turnip-darwin-invalidate-bo-before-reuse.patch": "patches/mesa/turnip-darwin-bo-finish-clears-under-lock.patch"
   }
 }
