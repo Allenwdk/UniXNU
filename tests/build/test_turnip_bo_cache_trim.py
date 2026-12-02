@@ -8,7 +8,9 @@ import unittest
 
 C_HARNESS = r'''
 #include <assert.h>
+#ifdef __APPLE__
 #include <dispatch/dispatch.h>
+#endif
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -16,6 +18,29 @@ C_HARNESS = r'''
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifndef __APPLE__
+typedef uint64_t dispatch_time_t;
+#define DISPATCH_TIME_NOW 0
+#define NSEC_PER_MSEC 1000000
+#define QOS_CLASS_UTILITY 0
+static dispatch_time_t dispatch_time(dispatch_time_t base, int64_t delta) { return base + delta; }
+static void *dispatch_get_global_queue(int qos, unsigned flags) { (void)qos; (void)flags; return NULL; }
+struct host_delayed { dispatch_time_t delay; void *context; void (*callback)(void *); };
+static void *host_deliver(void *arg) {
+   struct host_delayed *job = arg;
+   usleep((useconds_t)(job->delay / 1000));
+   job->callback(job->context);
+   free(job);
+   return NULL;
+}
+static void dispatch_after_f(dispatch_time_t delay, void *queue, void *context, void (*callback)(void *)) {
+   (void)queue;
+   struct host_delayed *job = malloc(sizeof *job);
+   assert(job); *job = (struct host_delayed){delay, context, callback};
+   pthread_t thread; assert(!pthread_create(&thread, NULL, host_deliver, job));
+   assert(!pthread_detach(thread));
+}
+#endif
 
 typedef enum { VK_SUCCESS = 0, VK_NOT_READY = 1 } VkResult;
 
