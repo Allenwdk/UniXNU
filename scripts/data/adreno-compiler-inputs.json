@@ -91,7 +91,8 @@
     "patches/mesa/turnip-native-split-depth-stencil.patch",
     "patches/mesa/turnip-darwin-fence-watcher-qos.patch",
     "patches/mesa/turnip-darwin-headless-wsi.patch",
-    "patches/mesa/turnip-darwin-vulkan-floor.patch"
+    "patches/mesa/turnip-darwin-vulkan-floor.patch",
+    "patches/mesa/turnip-ir3-spill-allocation-failure.patch"
   ],
   "integer_fma_reference": {
     "repository": "https://github.com/ucb-bar/berkeley-softfloat-3",
