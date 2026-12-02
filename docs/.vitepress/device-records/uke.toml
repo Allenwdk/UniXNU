@@ -136,7 +136,7 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
 
 [[area]]
 id = "firmware"
@@ -174,7 +174,7 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
 
 [[area]]
 id = "cpu"
@@ -225,7 +225,7 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
 
 [[area]]
 id = "memory"
@@ -285,7 +285,7 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
 
 [[area]]
 id = "storage"
@@ -432,7 +432,7 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
 
 [[area]]
 id = "input"
@@ -494,6 +494,19 @@ paths = [
   "package/tests/keyboard_service_host.cpp",
   "package/tests/wn8030_host.c",
   "scripts/check-keyboard-cover-host.py",
+  "package/KeyboardTelemetry.h",
+  "package/KeyboardAuth.h",
+  "package/UkeKeyboardAuth.cpp",
+  "package/UkeQteeAuth.inc",
+  "package/UkeKeyboardAuth.h",
+  "package/UkeDevauthProtocol.h",
+  "package/KeyboardAuthFirmware.json",
+  "scripts/keyboard-auth-assets.py",
+  "scripts/stage-keyboard-auth.py",
+  "scripts/check-keyboard-auth-host.py",
+  "package/tests/keyboard_auth_host.cpp",
+  "package/tests/keyboard_devauth_host.cpp",
+  "package/tests/keyboard_telemetry_host.cpp",
 ]
 inputs = [
   "Uke WN8030 at 0x4c on QUP0 SE3, GPIOs 12/13 for I2C, GPIOs 116/127/128/98 for IRQ/reset/status/sleep, and GPIOs 99/100 for the lid and tablet-mode Hall sensors.",
@@ -532,7 +545,7 @@ completion = [
   "The owner sees Magic Keyboard, can use the native keyboard and trackpad, and observes correct input gating and service removal when closing, folding or detaching the cover.",
 ]
 limits = ["Keyboard input loss before physical reattachment, backlight duration while the display stays on, and the Guided Access triple-click are still open."]
-next_action = ["Compare the same cover under HyperOS or identify the cover firmware build before attributing the 4–5-second interval to a specific firmware branch. Continue tracing the native SpringBoard lock-button recognizer."]
+next_action = ["Qualify the real signed devauth TA load and offline mutual handshake, then idle keyboard/trackpad and automatic backlight off in one matched boot. The original sheng authentication path leaves requests unanswered; the Uke candidate adds the stock handshake and a separate crypto worker."]
 
 [[area.evidence]]
 kind = "source"
@@ -545,6 +558,102 @@ reference = "package/tests/keyboard_cover_host.cpp"
 result = "The composite HID descriptor, concurrent report submission, report sizes, feature access and output requests passed 2335 sanitizer-backed host checks. The default 24A446 kernel and payload passed a vendor_boot round-trip with keyboard=1, the expected HID symbols and the pinned Uke RAM image."
 command = "CXX=clang++ python3 scripts/check-keyboard-cover-host.py; ./unixnu build kernel; ./unixnu build payload; inspect the packaged UEFI FAT, ADT and kernel"
 revision = "c4b7dc9d14269acc690602e376675c82e238d77c"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+command = "Capture PID 0 logs, reproduce Shift/Caps Lock failure, close/open the cover, then disconnect USB and repeat a one-minute cover cycle; collect logs by boot UUID."
+revision = "896952baaa297c0995237879584567e4de71ee98"
+result = "Image 88c498e62baf, boot 6A7E0808-E72C-4C51-B6A0-7B9C5470AB9B: owner confirms keyboard and touchpad stop after idle with backlight on. IRQ/I2C/vendor replies continue, HID errors remain zero and input counters freeze at 2/0/446. A USB-disconnected cover cycle really suspends for 45806 ms; input still does not recover. Passive vendor/auth/electrical/error metadata added for the next capture, without changing controller policy."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "0982c0d05f6d0c201612fdf5c3cb799e2f040e7d"
+command = "Collect system logs and a short PID0 stream; correlate the current boot UUID."
+result = "Boot 0E7282E8-B80C-4214-8E5E-4FD347CBCF8D records auth=7/0/0: initial reason1 and six roughly one-minute reason100 reauthentication requests. Input count remains at touchpad592 and input_ms155300 through 03:07, while controller replies continue without I2C/HID/result errors or parser-boundary errors."
+
+[[area.evidence]]
+kind = "source"
+reference = "package/KeyboardAuthFirmware.json"
+result = "The candidate checks all ten signed devauth MDT/segment hashes from Uke OS4.0.4.0.XOZCNXM modem.img. Stock libmidevauth run_cmd uses owner48/50 QSEE, a version1 request, 0x1040-byte blocks, offline verification 0x200b and offline host token 0x2020. Effective FDT qtee_shmbridge lacks support-hypervisor: HLOS VMID3 path applies. Real secure-storage listener requests remain explicit failures."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "15e974ec6ecaf40ac5df16c91f93883ff279bd41"
+command = "Flash 13c3f4443941 under owner authorization, collect current-boot PID0/SCM logs, and begin an eight-minute idle input/backlight test."
+result = "Boot FFACCFBC-2239-4429-B9C1-BA8E0A3B788E: owner reports initial input works. The owner later reports renewed idle input loss with the backlight still on. Input counters remain keyboard68/touchpad2057 while auth reaches7/21/21. The keyboard returns valid auth initialization and mutual challenge messages; backend fails phase6/error20 after successful shared-memory bridge enable, before bridge creation. Remove the incorrect 4GiB physical-page cap using the existing PAS metadata full-width mask; a 6GiB physical-address production-transport regression passes."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "dccd007fea1ca6ae801486d0bc44939322997bec"
+command = "Flash 3c73e595891f under current authorization; inspect startup logs before asking for idle testing."
+result = "Boot 808C3DB8-F142-429B-9624-08D4E844BA6D passes 64-bit shared allocation and bridge registration; legacy signed app load returns x0=-1. Exact Uke libQSEEComAPI uses service122 and QTEE object loading instead. The correction implements the stock object ABI and reconstructs ELF segments at original offsets; startup authentication must pass before extended testing."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "a0d1c71fa2b48eea57ff9806e3afd15ac7171ebe"
+command = "Inspect startup PID0 and same-boot archive after authorized 0ab90f3b6d90 deployment; skip idle tests on errors."
+result = "Boot A67D4010-F8D3-4A26-86F0-40D36629B423 reaches the QTEE transport but root op5 returns no environment. Correct to the stock op2 credentials-registration ABI using native kernel UID0; test callback size, bounded reads and invalid offsets. Authentication still requires hardware qualification."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "29862db58dd14cd5ecd0029c29c5e986c308f43a"
+command = "Read startup logs of 658c19fd987b before any idle testing; decode exact stock libminkdescriptor client registration and IIO callback."
+result = "Boot E0A29CCB-834B-4E30-BCA0-AD790952AD22: QTEE invokes credentials, root registration returns result1. Exact stock schema includes CBOR UID and system-clock milliseconds; the candidate adds the missing real calendar time and exact read-only callback/EOF semantics. Native kernel UID0 preserved."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "5ff71cc349f4efc3f2d0a3914557d1745000aaf8"
+command = "Read debd59cf82c1 startup before idle testing; inspect QTEE callback metadata and compare board DMA cache transitions."
+result = "Boot 198BFD0C-2C43-4FCE-89CF-1D8F9F6E864B returns type3 but reads callback object0/op0/counts0. The backend lacks clean/invalidate transitions; add explicit publication and acquisition for shared pages and reject empty callback objects without resuming. Dual-view production transport regression passes and must reject a cache-transition mutation. Actual authentication still needs device validation."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "3178e4358e66fc5bcf506c4c78c4e9830aca049d"
+command = "Read startup logs after 7725a288c269; compare MAP_REGION with OEM smcinvoke and public IAppLoader errors."
+result = "Boot DE3A2C3D-DCF4-4814-9BFA-348049A03190 passes both credential callbacks and gets environment/service122. Loader op2 returns23, op0 returns10 after mapping. Preserve OEM BO size instead of shrinking a native24-byte mapping response to20; production regression must reject that shrink. No idle testing while startup fails."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "5f9da343aeadbf205e67bd77db9eec2e31c2019f"
+command = "Inspect 642959c88d99 startup mapping metadata and compare Qualcomm official CAppLoader source before idle tests."
+result = "Boot C1027056-EDA7-43D3-8CD0-A273B13D48B3 requests20-byte mapping info and still returns10. The24-byte shrink hypothesis is disproved for this device. Add the official service3 signed-buffer loading path only for definite legacy INVALID_BUFFER, then obtain the loaded app's stock service122 wrapper. Native signature rejection remains fatal."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "2c62ecdac17469285f37cc49962f23abaee4f0b3"
+command = "Read b347b0dacabe startup before any idle testing."
+result = "Boot E4094F37-FF88-42E1-8EF9-3864EE87CAC5: native signed-buffer load succeeds and returns controller5. Reconnecting through service122 returns24 (max clients). Reuse IAppController_getAppObject op2/OO1 per Qualcomm official client; regression forces a second connect to fail and requires the existing controller path."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "ba1d24a48a8e75c8d04c588ddd9d02b3bbcab08c"
+command = "Read e31e0e28364b startup before idle testing."
+result = "Boot59398204-2B46-4802-8160-8ABC0D739382: signed TA loading succeeds, object5 rejects getAppObject with2. Next candidate checks the loaded object's actual command ABI using real TA verification, requiring genuine verify/token success; direct rejection remains fatal."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "fd22e828f7ea9031720f70c568e0d00480f4ae02"
+command = "Inspect b5ba852c6e88 startup and audit native/legacy object lifecycles offline before issuing another candidate."
+result = "Boot BA5708D0-5054-4115-8221-6FAFDD1EE33B rejects direct controller commands with2. Consolidate to signed native load, confirmed disconnect/release, then legacy service122 connection and genuine verify/token. Remove rejected interface guesses. Dual-view tests cover the one-client limit and every handoff failure; reference OTA TZ is not live-partition hash matched."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/KEYBOARD-IDLE-WAKE.md"
+revision = "4c4f960187b6eedd5296c076932a7cca09fce967"
+command = "Read1520a83d9d39 startup before idle tests, then audit OEM and mainline QTEE memory capabilities and release protocol."
+result = "Boot22D6C86D-93BD-496A-B554-30C836E5B012 rejects disconnect with18; no second connection issued. Offline audit finds region ID reused for returned mapping, unlike OEM separate map IDs or mainline fresh CB IDs. Restore stock single-connection loading and independent mapping references; model async releases,100-cycle reuse, zeroing, identity/cache mutations, stock4096-byte verification replies, strict16-byte host tokens, crypto failures and bounds. Hardware cryptographic success remains pending."
 
 [[area]]
 id = "focus-pen-pro"
@@ -614,7 +723,16 @@ paths = [
   "scripts/prepare-uke-gmu.py",
   "scripts/build-adreno740-kits.py",
   "package/GpuPowerProbe.cpp",
+  "package/UkeGlesDiscovery.h",
+  "package/tests/UkeGlesProbe.mm",
+  "package/tests/uke_gles_discovery_host.cpp",
+  "scripts/check-uke-gles-discovery.py",
+  "scripts/build-uke-gles-probe.py",
+  "docs/GPU-GLES-DISCOVERY-20261130.md",
   "docs/GPU-IOS27.md",
+  "docs/GPU-NATIVE-METAL-A732.md",
+  "scripts/package-uke-native-metal.py",
+  "scripts/check-uke-native-metal-image.py",
 ]
 inputs = [
   "Adreno 732 gen7_11_0 (0x43030b00), gen71100 GMU firmware, SM7675 power and SMMU, the 24A446 ABI and pinned Metal-to-Vulkan/Turnip inputs.",
@@ -638,6 +756,22 @@ limits = [
 ]
 next_action = ["Reduce panel encode backlog and large GMEM passes, then compare single-panel animation cadence with a matched workload."]
 
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-NATIVE-METAL-A732.md"
+command = "Build the signed standalone iOS27 plugin, run the default kernel and payload builds, pack vendor_boot and verify the complete image with scripts/check-uke-native-metal-image.py."
+result = "NativeMetal b8d8209 uses the real IOKit/PM4 path on Uke 0x43030b00. The native A732 CCU offsets and TP UBWC flag hint are present in Mesa cffdump output. Schema, 83 Rust tests, C++ ASan/UBSan, PAC and 4 KiB code page verification passed. Image e29bedec6933 selects the native bundle and preserves the device payload assets and trust inputs. The host AIR probe compiled 203/249 QuartzCore and 11/27 ImageIO entries. The sampled Core Image AIR Mach-O container still needs support. Device boot and rendering are pending."
+revision = "b8d8209cf885f6064138170359a66bacd14aeaa8"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-GLES-DISCOVERY-20261130.md"
+command = "python3 scripts/check-uke-gles-discovery.py; python3 scripts/build-uke-gles-probe.py"
+result = "24A446 libGFXShared skips an IOAcceleratorES with neither IOGLESBundleName nor IOGLESMetalBundleName. The production publisher now names AppleMetalGLRenderer in both properties and supplies a boolean default. ASan/UBSan covers missing-provider behavior, preference overrides, allocation failures and publish ordering. The standalone ES3/ES2 sharegroup, shader, draw and exact-readback probe cross-builds and signs; hardware qualification remains pending. The original system default.metallib parses through Library::from_metallib with 274 functions. Default kernel/payload builds and complete vendor_boot 2573e20bd41f readback pass, including GLES properties, retained closure/text fixups, and unchanged GPU addon/trust. Hardware testing is pending."
+revision = "5d08bbdd633debd4f8476d955cdaf577be41c521"
+
+
 [[area.evidence]]
 kind = "device"
 reference = "docs/GPU-IOS27.md"
@@ -650,7 +784,127 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
+
+
+[[area.evidence]]
+kind = "device"
+reference = "feeds.toml"
+command = "Build the default kernel and payload with AdrenoMetal 732ee4e, verify the packaged addon/trust, flash image 8b6bf1f1a26f and retest Phigros 4.0.4 build 3."
+result = "Owner confirmed the repaired image works on 2026-11-29. The previous same-boot report matched NativeAdrenoMetal UUID 387D4AAD-2437-3F7F-814D-D9F99F6C99B7 and resolved m2v-complete to disown +324 acquiring the public command-buffer monitor while Unity waited in nmb_command_buffer_wait. Private surface-list locking removes the cycle; empty/shared surface lease regressions, repeated cleanup, iOS27 compilation/signing and image readback pass. Upstream PR: https://github.com/UniXNU/AdrenoMetal/pull/79."
+revision = "5892f4813a3734feaa8361dfe8d2b3d86e505b85"
+
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-GENSHIN-BLACK-20261129.md"
+command = "Run the 0090 queue regressions on llvmpipe in separate processes, bridge unit tests, both monitor regressions, and the default kernel/payload build and image verifier."
+result = "Genshin's two same-boot reports show FRONTBOARD 0x8BADF00D and UnityGfxDeviceWorker blocked creating a command buffer. The old enqueue/release path leaves one live buffer on its first iteration. AdrenoMetal 7bbdb84 removes only uncommitted FIFO reservations when its frontend object is released. Nine queue tests, 32 bridge tests and both monitor regressions pass; llvmpipe ran without the Vulkan validation layer. Runtime a09471006bd20ebd2176d3d04290a308 is packaged with the accepted Turnip; default kernel/payload and image ecde81471f1e readback pass with unchanged kernel parts and prelink bindings. Hardware qualification is pending."
+revision = "7bbdb8466bd0f6d60d456a98fdfe37440e7daabe"
+
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-GENSHIN-BLACK-20261129.md"
+command = "Flash the authorized ecde81471f1e pair to boot/vendor_boot A and B, select A and reboot; launch Genshin with queue tracing and then NMB_LOG_STDERR."
+result = "All flash commands succeeded. Boot F10C3A84-2863-4C1A-9BF1-9A5486A3980F advanced beyond eight thousand command-buffer creations/releases. Owner saw privacy and login dialogs with a black game background. Stderr identified ASTC6x6 LDR/sRGB texture refusals and separate depth/stencil pass/pipeline refusals. Render compatibility candidate AdrenoMetal 9e64db1 passes 34 bridge tests, real Vulkan plane/draw readback and 16 C ABI fallback/early-release completions. The arm64e plugin builds and signs with runtime b4d5d08ceee45cd6a8d30bec5dafd91b; default addon/trust and the device feed use this candidate. Default kernel/payload and image 864e03ce1df5 readback pass with unchanged kernel segments, prelink bindings and Turnip. Hardware qualification remains pending."
+revision = "9e64db10cebf11edccba7da82e14ec1797a2cfd6"
+
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-GENSHIN-BLACK-20261129.md"
+command = "Flash the authorized 864e03ce1df5 pair, select slot A, reboot and launch Genshin with NMB_LOG_STDERR=1."
+result = "All deployment commands succeeded. Owner logged in and saw partial rendering with black flicker and a stalled scene. Boot 4EF9C398-73C1-480F-96C0-C5BC2690C429 no longer logged the previous separate depth/stencil creation refusals, but ASTC asset creation and Draw AttachmentRead failed. Unity's binary sets texture usage 5 explicitly. Third candidate handles compressed sampling allocations and depth/stencil read shadows; 36 tests, exact old-runtime AttachmentRead failure and 16 C ABI completions pass. Default kernel/payload and image a6523bc6d82e build/sign/readback pass with unchanged kernel parts and Turnip; runtime 896c479ee3e39192f8d8f50bcbcacf89. Hardware qualification is pending."
+revision = "addfd080f99cfd3c34642c0e4646af6ce1919c73"
+
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-GENSHIN-BLACK-20261129.md"
+command = "Flash the authorized a6523bc6d82e pair to four boot/vendor_boot partitions, select A and reboot; launch Genshin with NMB_LOG_STDERR=1."
+result = "Deployment succeeded. Boot 1CEECA35-EE53-4C2E-8293-B69FFCB9255B no longer logs ASTC allocation or AttachmentRead refusals. Owner first reported stable rendering and responsive controls while downloading, then confirmed open-world gameplay works on 2026-11-29. One GPU recovery at boot uptime 135.418s has reason=2, status=0, replay=11 and zero SMMU FSR/FAR; the app continues afterward. Clean AdrenoMetal 1e6fcc1 removes temporary queue traces and passes 36 host/GPU tests. Clean image 3d2115795a10 passes default kernel/payload, arm64e signing and complete readback with the same runtime identity, kernel parts and Turnip; default addon/trust and device feed are fixed. Owner authorized the clean-image deployment after confirming open-world gameplay. All four boot/vendor_boot writes, slot A selection and reboot succeeded."
+revision = "1e6fcc19fc58ef921babe7544e6fc958042ee9f2"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-GENSHIN-LOSSLESS-20261129.md"
+command = "Run the default and opt-in native-feedback bridge suites, C ABI reference/prune/continuation paths and five alternating shadow/native dynamic/native static pixel comparisons with llvmpipe and Khronos validation."
+result = "Load/Store/aspect/rounded-region pruning and same-command-buffer packed continuation are implemented. View descriptor ownership and level/slice form a strict continuation key; heap, buffer and imported storage materialize eagerly. Observer encoders, events, changed pairs and commit flush pending writes. Both bridge modes pass 37 tests; sixteen-cycle C ABI traffic changes from 32 commands/81920 bytes to 22/59392 with pruning and 6/18432 with continuation. Full depth and unsigned stencil color hashes match in all three feedback modes over five alternating runs. Native feedback removes two shadow areas/30720 payload bytes in the synthetic case, and stays opt-in because Turnip may disable GMEM. Khronos validation is loaded with no validation errors. Kernel rebuild matches the accepted 5702cbad0496 baseline. Arm64e/PAC/signing and A/B image readback pass: A 8a3f74726f56, B f4a69dc4f095, with identical binaries/trust/kernel/arguments and one readonly addon marker selecting B. Default addon/trust and feed are fixed to A. Hardware gameplay qualification is pending."
+revision = "0fd7eeb4edab025a99dd0a0e6f083b800507f8df"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-GENSHIN-LOSSLESS-20261129.md"
+command = "After explicit authorization, flash A 8a3f74726f56 to boot_a, vendor_boot_a, boot_b, vendor_boot_b; select slot A and reboot."
+result = "All six fastboot commands succeeded for device b8a81f12. The device was returned to the owner. The owner completed the A test on 2026-11-29 and reported that smoothness seemed slightly better; frame times were not collected. No post-reboot polling was performed. Native feedback stays disabled in A. The owner subsequently authorized B f4a69dc4f095; all four partition writes, slot A and reboot succeeded, and the device was returned for comparison. On 2026-11-29 the owner reported B seemed a little smoother; frame times were not collected."
+revision = "0fd7eeb4edab025a99dd0a0e6f083b800507f8df"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-GENSHIN-LOSSLESS-20261129.md"
+command = "Run the shared-depth-stencil C ABI suite with native and shadow sampling, then compare sixteen passes over four submissions against independent and ordinary combined attachments."
+result = "Shared private 2D D32/S8 textures choose a single authoritative D32S8 allocation before first use. Render/blit/sampling and later submissions retain that allocation. Existing placements remain immutable; changed partners use the preserved fallback. Exact aspect values, single-aspect pipeline variants, public views, partial clear, initial load, native sampled pixels and reverse submission order pass. Both bridge modes pass 39 tests under Khronos validation; legacy C ABI keeps its sixteen successful completions. Fixed workload traffic is 28 commands/215040 bytes for B, zero for shared storage and zero for ordinary combined rendering, with identical depth/stencil hashes. Arm64e build, PAC rewriting, 4 KiB signatures, default kernel/payload and complete image readback pass. C 0e71ec69b7f7 has the same kernel parts, 999-byte arguments, Turnip, SSC and prelink closure as the accepted baseline. Default addon/trust and source feed are fixed to C. Explicit addon flag values reset persistent selections. Hardware qualification is pending."
+revision = "5bd0467ee6b4e16315a8bef42586c324ca5bca42"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-GENSHIN-LOSSLESS-20261129.md"
+command = "After explicit authorization, flash shared-storage C 0e71ec69b7f7 to boot_a, vendor_boot_a, boot_b, vendor_boot_b; select slot A and reboot."
+result = "All six fastboot commands succeeded. The device was returned for open-world movement, camera, combat and teleport acceptance after loading/warmup. No post-reboot device polling was performed. C enables shared logical D32/S8 storage and native feedback. On 2026-11-29 the owner tested C and reported no clear subjective change from B. Actual shared/fallback coverage and frame times were not collected."
+revision = "5bd0467ee6b4e16315a8bef42586c324ca5bca42"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-ZERO-COPY-FEASIBILITY.md"
+command = "Audit locked Mesa 85fda3b3 plus source diff 04ee0158 and run the actual tu6_emit_zs function with recording state/command peers for three independent D32/S8 plane addresses."
+result = "Turnip stores D32S8 as separate D32 and S8 planes and emits independent depth/stencil base, pitch and array-pitch fields. The recording probe preserves the depth fields while changing three unrelated stencil addresses and pitches; unused-attachment state also passes. This establishes a native split-plane attachment design route for existing tiled D32/S8 images without pixel migration. Standard dynamic rendering still requires one imageView; runtime target tracking, clear/load/store, LRZ/UBWC, BO residency and synchronization need a private native-path implementation. The Darwin kernel backend has_sparse=false and no sparse binding entry implementation; current linear depth attachment limitations and arbitrary external layouts prevent a universal zero-transfer switch. No new native pair API, GPU execution, image change or deployment occurred in this research."
+revision = "5bd0467ee6b4e16315a8bef42586c324ca5bca42"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-ZERO-COPY-FEASIBILITY.md"
+command = "Build the recorded native Turnip split-DS ABI for arm64e; execute the actual query/begin/cleanup host contract and the bridge's fallback suite on llvmpipe."
+result = "Private ABI v1 validates independent optimal tiled D32/S8 sources and records command-owned non-owning pair views. Source images and memory bindings remain unchanged; stencil clear/GMEM data follows its real FDL view, depth keeps LRZ/UBWC. Runtime patch 0095 preserves both images' layouts, submission manifests and retirement. Ten rejected shapes allocate/record nothing, three independent-plane cases retain originals, and command cleanup frees all metadata. Forty fallback bridge tests pass with the private ABI requested but unavailable. Turnip arm64e compilation/linking passes. The experimental Genshin startup probe is ready to read back exact D32/S8 and color values, actual private begin calls and shadow areas; Formal Turnip/bridge/plugin/kernel/payload builds, PAC/4 KiB signatures and full image readback pass for D 647c8d717217. Kernel parts, 999-byte arguments, prelink and SSC match C; updated Turnip and plugin match the packaged owner trust. Default source/profile/addon/trust inputs are fixed. Native GPU execution awaits deployment."
+revision = "8a9e3dcfb15e4ea8c0f79d0d0c97a56c4580cdd6"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-ZERO-COPY-FEASIBILITY.md"
+command = "After explicit authorization, flash D 647c8d717217 to boot_a, vendor_boot_a, boot_b, vendor_boot_b; select slot A and reboot."
+result = "All six fastboot commands succeeded. The device was returned to the owner for Genshin startup, the explicitly selected one-time GPU qualification probe, loading/warmup and open-world movement, camera, combat and teleport tests. No post-reboot device polling was performed. On 2026-11-30 the owner reported D felt smoother. Frame times and fallback coverage were not collected. Read-only recent logs confirm Yuanshen pid480 in boot E64480FF7A314B73AD2BB954685C6236, but contain no readable native-split-probe result; actual private execution and full-scene fallback coverage remain unverified."
+revision = "8a9e3dcfb15e4ea8c0f79d0d0c97a56c4580cdd6"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-IPADOS-PARITY.md"
+command = "Run check-gpu-private-pool.py, check-gpu-system-cache.py, frame_pacing_host.cpp, test-system-cache-config.py, GPU pool ASan/UBSan and the standard kernel/payload builds."
+result = "24A446 metadata confirms CAWindowServerDisplay nextWakeupTime=d16@0:8 and beginExternalUpdate=v28@0:8^v16B24. iPadOS defaults enable per-display free wakeup, triple buffering, Core Image kernels and a read-only system shader cache. A probed 128 MiB pool is withheld before VM adoption; ownership/probe-cleanup, failure fallback, cache-owner/mode/symlink, callback and video-surface host checks pass. Hardware performance qualification remains pending."
+revision = "378468e6d6af1fac01edb6832cd980216281fb77"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/GPU-M2V-UPSTREAM.md"
+command = "Run the exact consumer pin/patch check, nextest runtime tests, bridge and queue regressions on llvmpipe, iOS/macOS arm64e checks, the signed plugin build, then default kernel/payload and release readback."
+result = "Local development merge 28b527f39 contains steelbrain 89fb4207 and UniXNU 87a869f7. AdrenoMetal 52b8228 migrates the existing consumer series and integrates stencil bit draws with dynamic-state invalidation, shared-memory coherence and categorized barriers. Mesa 85fda3b3 and its native split DS/QoS inputs are retained. Nextest passes 3636 upstream tests and 252 consumer tests; 41 bridge tests and the queue/C ABI lifetime regressions pass with Khronos validation. iOS/macOS arm64e checks, all-target clippy, Rustdoc, signed plugin and default kernel/payload builds pass. Complete image 245f2c91a8cb readback verifies code pages, trust, ADT and kernel parts. The default rebuild retains the existing device commit 0982c0d keyboard metadata capture; interface symbol sets match after local kalloc line normalization, with five keyboard function layout changes recorded. Hardware acceptance is pending; the earlier runtime remains available for rollback. Complete golden regeneration awaits the macOS metal-as assembler."
+revision = "52b82284177423eb225820e08a5a46be974bf793"
+
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-M2V-UPSTREAM.md"
+command = "After the owner reported app-switch stutter on 245f2c91a8cb, capture scheduling and user stacks while the owner switches apps; match worker entry frames to the plugin dSYM."
+result = "The old QoS callback remains in source and machine code. Encoder thread 1369 runs mainly at priority 54; submit 1355, completion 1356, allocator 1354 and reaper 1353 mainly at 37. The encoder inherits CoreAnimation's scheduling policy, while runtime workers only requested QoS. Candidate c9421e8 propagates the encoder's adopted Mach policy to four owned worker thread rights, with late registration, retry and dead-thread cleanup. Host registration/failure tests, iOS frontend compilation, PAC and 4 KiB signatures pass. Default kernel/payload and complete image d453fd276e7c readback pass with the same runtime, Turnip and kernel parts. Default addon/trust inputs are fixed; candidate hardware qualification is pending."
+revision = "c9421e85f9416f5cd6ba9692a71a9afe08ae048f"
+
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/GPU-M2V-UPSTREAM.md"
+command = "After explicit owner authorization, flash d453fd276e7c to boot/vendor_boot A and B, select A, reboot and return the tablet for app switching."
+result = "All four writes, slot selection and reboot succeeded. The owner reported that app switching is smooth on 2026-12-01. The candidate propagates the compositor encoder scheduling policy to runtime workers. No post-fix thread priority trace was collected."
+revision = "c9421e85f9416f5cd6ba9692a71a9afe08ae048f"
+
 
 [[area]]
 id = "network"
@@ -661,6 +915,10 @@ components = [
 ]
 paths = [
   "package/Wifi*.cpp",
+  "package/WifiScanResult.h",
+  "package/tests/wifi_scan_result_host.c",
+  "scripts/check-wifi-scan-result-host.py",
+  "docs/WIFI-SCAN-RESULT.md",
   "patches/xnu-12377/uke-wifi-*.patch",
   "scripts/build-ath11k-wifi.py",
   "scripts/build-wifi-*.py",
@@ -687,6 +945,8 @@ procedure = [
   "Validate the firmware and board data, then check WLFW, scan, association, DHCP and TCP on an open and a protected AP.",
 ]
 findings = [
+  "24A446 uses complete 2280-byte scan records and a continuous-clock timestamp at 0x8d0. Device retest of de8846af7349 confirms fresh candidates and known-network matching after the sheng a8809a7 repair.",
+  "The same retest found RSSI_BOUNDS (106) unsupported: wifid retained +7 and rejected negative dBm candidates 34 times. The board now returns version 1, minimum -127, maximum 0 and threshold -80. Nineteen production bounds checks and eight original 24A446 comparisons pass. On 2026-11-30 the owner confirmed vendor_boot 9c5b8a4edc4c automatically connected to saved Wi-Fi shortly after reaching the desktop.",
   "The current image restores the signed V4.9.7 supplicant matched by the existing signed launch cache and authorization record. The device owner confirmed Wi-Fi works again.",
   "The V4.9.7 baseline passed Settings Wi-Fi, open and password-protected association, DHCP and app/Safari access. Scan-result expiry uses the continuous clock.",
 ]
@@ -707,6 +967,18 @@ reference = "docs/WIFI-WCN6750.md"
 result = "The owner confirmed Wi-Fi recovery on vendor_boot b92e39d1aead. Host checks verified the exact accepted supplicant signature and the control protocol."
 command = "Boot b92e39d1aead and test Wi-Fi while keeping the packaged launch cache and configuration."
 revision = "dd0e3ec0e882d2aa2d0acf976e14c88f3db643fd"
+
+[[area.evidence]]
+kind = "source"
+reference = "docs/WIFI-SCAN-RESULT.md"
+result = "Matched boot 496C4DCDA0034EC89BE9EED3DFB264A4 loaded three known networks and attempted auto-join; 691 maxAge filters and 83 all-filtered records traced to a zero scan timestamp. The full scan record and continuous-clock timestamp fix pass layout and production-path host checks."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/WIFI-SCAN-RESULT.md"
+result = "On 2026-11-30, after deploying vendor_boot 9c5b8a4edc4c8438f72b32130f3553f46409757c7b5506cd813be7304d0f38b4, the owner reported that Wi-Fi connected shortly after reaching the desktop. This accepts boot-time automatic connection with both scan timestamps and signed dBm RSSI bounds enabled."
+command = "Boot the paired image, unlock to the desktop, wait without manually selecting a network, and observe automatic connection to saved Wi-Fi."
+revision = "bf56c18b4007e299ba1a944e50e2073f8e80d811"
 
 [[area]]
 id = "bluetooth"
@@ -782,17 +1054,24 @@ paths = [
   "scripts/check-uke-dsp-host.py",
   "firmware/uke-adsp/manifest.json",
   "docs/DSP-AUDIO-POWER.md",
+  "docs/USB-AUDIO.md",
+  "scripts/check-usb-audio-policy.py",
+  "scripts/check-usb-iso-completion.py",
+  "scripts/usb-xhci-24A446.json",
+  "board.toml",
 ]
 inputs = [
   "Cliffs ADSP PAS1 and DTB PAS36, stock ADSP firmware, GLINK, QRTR, GPR, APM and the audio route source data.",
 ]
 configuration = [
+  "The default kernel.prelink.roots retains com.apple.driver.AppleUSBAudio from the matching 24A446 kernelcache for USB Audio Class interfaces.",
   "The staged adsp=2 battery=1 audio=1 profile queries APM readiness and shares firmware resources with battery service.",
 ]
 procedure = [
   "Run python3 scripts/check-uke-dsp-host.py. Boot the staged candidate and record UKE ADSP and UKE AUDIO lines.",
 ]
 findings = [
+  "YUNJI43198PRO (2fc6:f0fc) enumerated twice at 480 Mbps and selected configuration 1 on boot E64480FF7A314B73AD2BB954685C6236. Its HID interface matched, while AppleUSBAudio was absent from the retained kernel closure. Keeping the existing optional AppleSMC and AppleOnboardSerial exclusions adds only AppleUSBAudio.",
   "The shared display and battery archive links the quiet DP diagnostic policy for Alt Mode notifications.",
   "Device captures reached ADSP, GLINK and APM readiness. Audio mode 1 is a control-path readiness check.",
 ]
@@ -800,12 +1079,68 @@ completion = [
   "The DSP boots, APM replies, and separate playback and capture tests pass on actual endpoints.",
 ]
 limits = ["Codec endpoints, playback and capture routes remain open."]
-next_action = ["Map codec, clocks and route endpoints to reachable audio firmware services."]
+next_action = ["USB audio discovery is owner-confirmed. Deploy the original xHCI filter/action completion repair after per-deployment authorization, then validate sustained playback, timestamps, volume and reconnect. The device currently remains in TWRP after read-only collection."]
 
 [[area.evidence]]
 kind = "source"
 reference = "docs/DSP-AUDIO-POWER.md"
 result = "ADSP, GLINK and APM bring-up history and route scope."
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/USB-AUDIO.md"
+command = "Read the recent unified log archive through lockdown and correlate the two YUNJI43198PRO enumeration events with the retained kernel closure."
+result = "On boot E64480FF7A314B73AD2BB954685C6236, 2026-11-30 01:20:21 and 01:34:25 UTC+8, the DAC enumerated at 480 Mbps, configuration 1, and exposed its HID consumer control interface. The owner reported no audio device. The pre-repair kernel omits AppleUSBAudio; repaired hardware playback is pending."
+revision = "06f118b0ab3d21f39c082ee2a4d6b46d7c71eacc"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/USB-AUDIO.md"
+command = "./unixnu build kernel; ./unixnu build payload; pack-uke-vendor-boot.py; release verify.py"
+result = "The USB Audio candidate 5ab9e34406e6 passes transport decompression, FAT and two-part kernel readback. AppleUSBAudio 901.48 and ten personalities are retained. The closure adds only this driver; missing and stubbed bindings are unchanged. Existing GPU, trust, SSC and Data inputs are preserved, with 999-byte boot arguments and diagnostics disabled. Hardware playback awaits deployment."
+revision = "06f118b0ab3d21f39c082ee2a4d6b46d7c71eacc"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/USB-AUDIO.md"
+command = "Deploy 5ab9e34406e6, reconnect YUNJI43198PRO and read the unified logs by boot UUID."
+result = "The owner still saw no usable audio device. Boot 4D89EDA9155E4757BBB9CFCC9D9A90AC registers the DAC through usbaudiod, activates HAL device 74 and publishes output port 83 with IsRoutable=NO. product/audio is absent, acousticID is 0, and VirtualAudioGraph configuration loading fails. The matching original J820 tree uses acoustic-id 2029, whose tuning assets exist in the OS."
+revision = "c826eef3b0e9e38e53f5f51839554a48c689416a"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/USB-AUDIO.md"
+command = "./unixnu build payload; pack-uke-vendor-boot.py; routing release verify.py; compare original and readback audio properties"
+result = "Candidate 84b3e8a056b2 passes full image readback. Only product/audio and random seed differ in ADT; acoustic-id 2029 and wireless-splitter 1 match the original 24A446 J820 tree. Kernel, closure, GPU and signed inputs match 5ab9e34406e6. Hardware routing remains pending."
+revision = "c826eef3b0e9e38e53f5f51839554a48c689416a"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/USB-AUDIO.md"
+command = "Deploy 84b3e8a056b2, reconnect the DAC, and read the current boot 496C4DCDA0034EC89BE9EED3DFB264A4 unified logs."
+result = "The owner again saw no device. AID2029 configuration loads successfully. USB HAL device 74 and output port 83 still appear, with connected=1, routable=0, quiesced=1. MediaExperience logs QuiesceableWiredConnection disabled. VirtualAudio's original virtual-device/input_picker branch returns enabled before consulting its regular feature flag."
+revision = "a46e69d6fe1ef638bd320a0398579e8936f3d1c4"
+
+[[area.evidence]]
+kind = "host"
+reference = "scripts/check-usb-audio-policy.py"
+command = "python3 scripts/check-usb-audio-policy.py --virtualaudio /path/to/24A446/VirtualAudio; ./unixnu build payload; wired-policy release verify.py"
+result = "32 input cases and 128 original/repaired/cached calls reproduce the premature virtual enable and preserve every nonvirtual result. Candidate 18a27200039d changes only one guarded virtual-device branch; full image readback preserves kernel parts, AID2029, GPU and signed inputs. Hardware routing recovery is pending."
+revision = "a46e69d6fe1ef638bd320a0398579e8936f3d1c4"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/USB-AUDIO.md"
+command = "Read unified logs, temporarily restore stock boot/vendor_boot for TWRP and read the final 32 MiB userdata log ring without writing userdata."
+result = "The owner confirms USB audio discovery but playback stalls. Boot 107B6648-6D77-449C-94EE-20B649DB91D2 shows 44.1 kHz stereo setup, repeated stop/abort after about five seconds and seven isoch endpoint stop failures. Confirmed current ring range is seq 0..1504; retained later slots contain older boot UUIDs. The normal auxiliary dequeue progresses while the isoch dequeue remains fixed."
+revision = "d72ae800828132ee582f6b68b12f604d756249e6"
+
+[[area.evidence]]
+kind = "host"
+reference = "scripts/check-usb-iso-completion.py"
+command = "python3 scripts/check-usb-iso-completion.py --core /path/to/core --kernelcache /path/to/24A446/kernelcache; ./unixnu build kernel; ./unixnu build payload; release verify.py"
+result = "Original 24A446 filter/action code drains and completes batches of 0,1,7,8,16,32 events, ignores an unrelated endpoint, and rejects the action-only negative control. Slot 286 signature and diversity 0x6a76 match. Candidate 8289ab90839a passes default builds and full image readback with original closure/missing/stubbed lists and verified Wi-Fi/GPU inputs preserved. Hardware playback is pending."
+revision = "d72ae800828132ee582f6b68b12f604d756249e6"
 
 [[area]]
 id = "power"
@@ -988,7 +1323,7 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
 
 [[area]]
 id = "diagnostics"
@@ -1043,7 +1378,7 @@ kind = "host"
 reference = "docs/UPSTREAM-SEVEN-20261129.md"
 result = "The seven-repository integration builds the default 24A446 kernel, firmware and payload. Compressed FAT, matched GPU/trust inputs, two kernel parts and 44 text fixups passed readback. Hardware qualification is pending."
 command = "./unixnu build kernel; ./unixnu build payload; ./unixnu build firmware; ./unixnu bootimg --ramdisk none; release verify.py"
-revision = "63c072b2779533c38215d73a379cdbc95f3bf48e"
+revision = "f89e120454cfe2f01c7c46eb25a244956c015436"
 
 [[area]]
 id = "video"
@@ -1059,15 +1394,58 @@ paths = [
   "patches/xnu-12377/uke-iris-kernel-segments.patch",
   "scripts/build-native-legacy-display-27.py",
   "scripts/patch-bilibili-sample-buffer.py",
+  "docs/SAFARI-VIDEO.md",
   "board.toml",
 ]
 inputs = ["Sheng b9223ad, the Cliffs live device tree, Uke Linux Iris33 source and the original 24A446 system cache.", "The 2331336-byte signed vpu30_2v.mbn from OS4.0.4.0.XOZCNXM in the private cache. board.toml pins its SHA-256."]
-configuration = ["The default archive includes the Iris driver and firmware. uke-video=0 selects the system codecs. Modes 1, 2 and 3 select HFI diagnostics, decode, and encode plus decode during bring-up."]
+configuration = ["The default archive includes the Iris driver and firmware. Default uke-video=2 runs HFI self-test and registers H.264/HEVC hardware decode; mode 0 selects the system codecs, mode 1 runs the HFI self-test, and mode 3 also registers encode."]
 procedure = ["Run the QcomIris and Cliffs board host checks, then build the standard kernel and payload.", "On Uke, check the PAS and HFI startup and shutdown log before enabling the VideoToolbox service."]
 findings = ["The standard kernel prelinks with separate RX, R and RW board driver mappings. The retained kext closure and existing unresolved references match the 24A446 wallpaper-preview baseline.", "The host tests exercised the Cliffs reset sequence, device IOVA mapping, HFI state and buffers, H.264 and HEVC encoder queues, EOS and the VideoToolbox property-list bounds."]
 completion = ["The Uke PAS/HFI self-test passed. Probe 1.4 passed all eight VideoToolbox cases. Same-boot Iris counters matched 3150 decoded and 300 encoded frames."]
-limits = ["The six decoder cases all used rebuilt format descriptions after the original sample descriptions returned -12902. Per-frame pixel and colour comparison, seek, resolution changes, concurrency, sleep/wake, fallback and automatic selection in playback, export and wallpaper remain pending. The stable default remains uke-video=0."]
-next_action = ["Replay the 1440x2300 H.264 recording in Photos with live GPU ownership of video IOSurface imports. Pair the Iris counters, ImageQueue presentation, and BackBoard import statistics.", "Measure Bilibili playback stutter on the sample-buffer renderer and verify fullscreen and picture in picture."]
+limits = ["The six decoder cases all used rebuilt format descriptions after the original sample descriptions returned -12902. Per-frame pixel and colour comparison, seek, resolution changes, concurrency, sleep/wake, fallback and automatic selection in playback, export and wallpaper remain pending. The default is now uke-video=2 on owner instruction; the repaired default has owner-confirmed normal playback and stable one-minute Bilibili memory samples; broader playback qualification is tracked in docs/SAFARI-VIDEO.md."]
+next_action = ["Replay the 1440x2300 H.264 recording in Photos with live GPU ownership of video IOSurface imports. Pair the Iris counters, ImageQueue presentation, and BackBoard import statistics.", "Qualify AdrenoMetal 975462f video-surface recycling on Safari and the Bilibili App with long playback, seek, resolution switches and exit/reopen. Pair Iris counts, presentation, runtime private/import bytes and BO owners; default candidate is 9d2cd47226dd, diagnostic variant 57f89b06c206. Current-boot evidence and the recycling repair are in docs/SAFARI-VIDEO.md."]
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/SAFARI-VIDEO.md"
+command = "Read /chosen over diagnostics_relay, preserve crash reports and unified logs, then sample com.apple.WebKit.GPU with Instruments Sysmon at one-second intervals during owner-confirmed Safari bilibili.com playback."
+result = "Boot 4B9458D8-D0EC-470D-8196-6912EFD24AEE, kernel 55FC3F57-2057-3B83-A459-D80BF5F3ABC8, has uke-video=0 and no Iris sessions. Six system avc1 decoder sessions each completed 359-453 frames with zero decoder drops, ending when their GPU client exited. Seven GPU processes were killed for highwater at 1076996-1168328 KiB within two minutes. Relaunch produced invalid image-buffer IPC messages requesting WebContent termination. Later Sysmon samples measured PID 1547 rising from 31.99 to 1006.27 MiB before PID replacement. Allocation-class attribution remains pending. Kernel UUID pairing was corrected: logged 55FC3F57 is embedded com.apple.kernel inside the fileset with top-level UUID 773FC6BE. The initial collection did not change device configuration or partitions."
+revision = "e9a44d499e5ae43f64bc96fd6bc62a042ea3e7d4"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/SAFARI-VIDEO.md"
+command = "Read /chosen and collect same-boot Iris, VideoToolbox, compositor and Sysmon records after the owner tested Safari and the Bilibili App on the decode-enabled image. Preserve the black-screen state, end the video App and compare memory."
+result = "Boot 203B958E-2AAC-424F-8408-E52F8D76EA1A confirms uke-video=2. Safari Iris sessions completed 399/399 and 243/243 frames without HFI errors; GPU PID 473 was killed for highwater at 1023178 KiB. Bilibili opened 1280x720 AVC; the owner saw smooth playback then black video. At 18:13:15 BackBoard began IOSurface/MTLTexture mapping failures while playback continued delivering roughly 180 frames per six seconds. Wired reached 7.43 GiB. After the App exited, BackBoard fell from 1678 to 156 MiB, videocodecd from 1488 to 2.6 MiB and mediaplaybackd from 1516 to 14 MiB, with wired at 1.38 GiB. Allocation-class attribution is pending."
+revision = "2c7ca4ddf6a19d4ad479eb5e1aaa27a1183bcc19"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/SAFARI-VIDEO.md"
+command = "Run standard kernel/payload builds; read back the mode-2 image. Build a separate payload with --kernel-arg diag=1, verify its transport/FAT/ADT/kernel parts/addon/trust, then restore the default payload with no extra arguments."
+result = "Mode-2 image f03bcbefeecc passed readback with unchanged kernel parts and graphics runtime. Diagnostic candidate a3c9aafcb76d retains Iris mode 2 and the same kernel, runtime, trust and SSC assets; diag=1 is enabled and the boot random seed refreshed. It remains unflashed pending per-deployment authorization. Default configuration remains diag=0 gpu-trace=0."
+revision = "2c7ca4ddf6a19d4ad479eb5e1aaa27a1183bcc19"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/SAFARI-VIDEO.md"
+command = "Preserve unified logs and Sysmon samples after owner playback on the mode-2 memory diagnostic image; pair native GPU owner rows with the Metal bridge memory table."
+result = "Boot 3DAEB164-4C0C-4899-9545-39C926FDADA3 reached BackBoard private allocations of 4724228096 bytes and 1114 imports totaling 1764503552 bytes; its frontend held-import cache was only 7 entries/158 MiB, with zero idle reserve and zero waiting releases. Host remap failed with KERN_NO_SPACE. The old YC live-image columns are unimplemented zero placeholders. Source review found client video imports entering a strong cache and render-server imports retaining IOSurface use counts for the whole cached mapping lifetime."
+revision = "2a62d6904abbd98f50968c3360f8c39eb6f4d284"
+
+[[area.evidence]]
+kind = "host"
+reference = "docs/SAFARI-VIDEO.md"
+command = "Run the actual frontend video-surface cache reproducer against old and new source, bridge unit tests, iOS27 plugin and macOS27 Rust checks, standard kernel/payload builds, and paired FAT/ADT/runtime/trust readback."
+result = "AdrenoMetal 975462f uses weak NV12/P010 caches in all iPadOS clients and returns surface use counts at actual GPU completion. Async YCbCr conversion retains a source-use RAII lease through completion and all failure paths. Old source fails all eight client/render-server format combinations; repaired source passes. All 32 bridge tests pass. iOS27 compilation, PAC rewrite and 4 KiB signatures pass; macOS27 Rust typecheck passes. Default image 9d2cd47226dd and diagnostic variant 57f89b06c206 pass readback, with unchanged kernel parts and Turnip identity. The repair awaits hardware playback acceptance."
+revision = "975462f5c700b58dd61fe57ff772ef69fe9b6824"
+
+[[area.evidence]]
+kind = "device"
+reference = "docs/SAFARI-VIDEO.md"
+command = "Read foreground Bilibili playback memory and system logs after the owner reported apparently normal playback on the default repaired image; sample per-process physFootprint for 60 seconds without changing playback."
+result = "Boot 6F4A5BB4-7A6E-404E-8CF1-02CE411022CE on image 9d2cd47226dd, Iris mode 2, diag=0. From 19:10:31.943 to 19:11:31.925 UTC+8, BackBoard stayed 195.976-196.085 MiB, Bilibili 371.306-371.958 MiB, videocodecd 50.384-50.626 MiB and mediaplaybackd 45.830 MiB. Three wired samples stayed 1.8932-1.8942 GiB; compressor and swap usage were zero. Fifteen six-second ImageQueue windows reported 2704 displayed frames and zero drops, with no highwater or texture/remap failure in the captured log. This is preliminary owner playback acceptance plus the measured Bilibili window."
+revision = "f1e40d7444e38470abb6c4b697baa4e93336ffc8"
 
 [[area.evidence]]
 kind = "host"
@@ -1282,3 +1660,23 @@ reference = "scripts/patch-bilibili-sample-buffer.py"
 command = "Upgrade Bilibili through AppSync, replay the clip, and pair the user observation with videocodecd and AVSampleBufferVideoRenderer logs."
 result = "On the same boot, AppSync re-signed and upgraded Bilibili 9.21.0. PID 2511 opened an AVC hardware decoding session and AVSampleBufferVideoRenderer reported its first frame enqueued. The owner reported visible video with stutter. The USB log connection stopped before the final decode and display queue counters were collected."
 revision = "89d20f34431450ec36db7b0df2d7ce22062502e4"
+
+[[area]]
+id = "motion-sensors"
+status = "host-verified"
+components = ["Sm7675Platform", "DarwinBoot"]
+paths = ["package/UkeMotionHid.cpp", "package/UkeSsc.c", "package/UkeFastRpcCore.c", "package/tests/uke_ssc_host.c", "package/tests/uke_ssc_persist_host.sh", "scripts/build-uke-ssc-oem.py", "board.toml"]
+inputs = ["The matching stock SSC firmware and OEM sensor calibration bundle, supplied locally."]
+configuration = ["DarwinBoot preserves the SSC sidecar, and the ADSP FastRPC and QRTR transport feeds accelerometer and gyroscope reports to the native motion HID service."]
+procedure = ["Run the FastRPC core and file fixtures, SSC protocol and QRTR replay, motion HID report fixture, and read-only persistence fixture before device qualification."]
+findings = ["FastRPC lease and file handling, SSC gyro and accelerometer packet replay, QRTR flow control and motion HID packing passed their host fixtures."]
+completion = ["The host protocol, motion report and ext2/ext4 persistence fixtures pass. Verify live accelerometer and gyroscope delivery on the board after boot and wake."]
+limits = ["The packaged sensor changes still need device qualification for this source revision."]
+next_action = ["Validate reporting and calibration on the device across boot and suspend."]
+
+[[area.evidence]]
+kind = "host"
+reference = "package/tests/uke_ssc_host.c"
+command = "Build the SSC and motion QRTR fixtures with Clang, AddressSanitizer and UndefinedBehaviorSanitizer. Run the resulting binaries and package/tests/uke_ssc_persist_host.sh."
+result = "Gyroscope and accelerometer replay and the read-only ext2/ext4 persistence fixtures passed."
+revision = "3bdc085207e33642fbef9ebf87d020c326a93bd4"
