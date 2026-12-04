@@ -4,3 +4,7 @@ arch:../../../patches/xnu-12377/zzz-boot-progress.patch
 arch:../../../patches/xnu-12377/darwin26-syscalls.patch
 arch:../../../patches/xnu-12377/darwin26-kpi.patch
 arch:../../../patches/xnu-12377/darwin26-shared-region.patch
+../../macos-27.3-26C5035r/patches/xnu-12377/host-vm-stats-count-ratelimit.patch
+../../macos-27.3-26C5035r/patches/xnu-12377/switch-dyld-shared-region-lazy-cow.patch
+../../macos-27.3-26C5035r/patches/xnu-12377/switch-memorystatus-clean-warn.patch
+../xnu-12377/xnuconfig-ipados-idle-compressor.patch
