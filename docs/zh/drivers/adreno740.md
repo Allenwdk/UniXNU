@@ -10,9 +10,9 @@ Adreno740 实现 SM8550 上的 A740 内核 GPU 接口，负责内存映射、命
 
 ## 运行路径
 
-Metal → AdrenoMetal → metal2vulkan → Turnip → Darwin KMD → Adreno740 → A740。
+主线路径: `Metal API -> NativeMetal (AIR -> NIR -> IR3 + PM4) -> Adreno740 -> ArmSmmu4K (4 KiB GPU SMMU) -> A740`。
 
-每个客户端拥有独立地址空间和队列编号范围。GPU 使用 4 KiB SMMU 页。自有 buffer 使用系统内存，导入页保留所有者。分配容量随可用内存变化。映射句柄通过索引查找，解除映射时失效对应转换。
+每个客户端拥有独立地址空间和队列编号范围。GPU 通过 [ArmSmmu4K](/zh/drivers/arm-smmu4k) 使用 4 KiB SMMU 页（支持 2 MiB 块与 64 KiB 连续页提升），同时兼容默认 16 KiB CPU 与可选 4 KiB CPU 模式。`NativeAdrenoABI v2` 提供 **Method 21 (`SubmitManifestFlex`)** 直接接收 [NativeMetal](/zh/drivers/native-metal) 的原生 PM4 提交。旧版 `AdrenoMetal` / `metal2vulkan` / Turnip 路径已废弃，不推荐使用。
 
 ## 调度
 
@@ -21,11 +21,20 @@ Metal → AdrenoMetal → metal2vulkan → Turnip → Darwin KMD → Adreno740 �
 | High（0）、normal-high（4）、real-time（5） | ring 0 |
 | Normal（1）、low（2）、background（3）、未指定 | ring 1 |
 
-任务的 GPU role 决定采用前台还是后台请求。ring 0 优先；ring 0 空闲，或 ring 1 最早的任务等待超过 250 ms 时，调度 ring 1。超时等待获得的执行时间片为 2 ms，避免立即来回切环。切换完成后重新检查排队中的高优先级任务。显示端使用两个环共同完成的连续 fence 范围。队列在已有任务完成前保持原来的环，改优先级时仍按提交顺序执行。IB 句柄只标识命令存储，不用于推断资源依赖。Turnip 客户端的队列共用一个内核 FIFO，未解析的同步等待生产者提交。
+任务的 GPU role 决定采用前台还是后台请求。ring 0 优先；ring 0 空闲，或 ring 1 最早的任务等待超过 250 ms 时，调度 ring 1。超时等待获得的执行时间片为 2 ms，避免立即来回切环。切换完成后重新检查排队中的高优先级任务。显示端使用两个环共同完成的连续 fence 范围。队列在已有任务完成前保持原来的环，改优先级时仍按提交顺序执行。IB 句柄只标识命令存储，不用于推断资源依赖。客户端队列共用内核 FIFO 顺序，未解析的同步等待生产者提交。
 
 每个环独立记录已排队的上下文和页表。CP 在 `CP_SMMU_TABLE_UPDATE` 后记录实际执行的页表，抢占恢复该快照。切环保存 GMEM，执行性能计数器 SRAM postamble，并保持 GMU keepalive，直到目标环 WPTR 恢复。读指针使用各环自己的 shadow。fence 历史表绕回后，未完成任务仍保留正确的环归属。
 
-参考实现用 `gpu-preempt=2` 启用模式 2。模式 1 仅将 low/background 请求送往 ring 1，模式 0 使用单环。由 CPU 切换页表时也仅使用 ring 0。切环超时为 1 秒。切换失败后停止抢占，恢复流程在 ring 0 重放待执行任务，诊断记录保留失败信息。
+参考实现用 `gpu-preempt=2` 启用模式 2。模式 1 仅将 low/background 请求送往 ring 1，模式 0 使用单环。由 CPU 切换页表时也仅使用 ring 0。切环超时为 1 秒。切换失败后停止抢占，恢复流程在 ring 0 重放待执行任务，诊断记录保留失败信息。`gpu-preempt-min-slice-us`（默认 `1200`，范围 `0..4000`）用于设置 ring 0 无排队作业时 ring 1 的最小执行时间片（微秒）。
+
+## 客户端导入一致性与缓存维护
+
+- **可选 WB-IS RW 一致性导入**：当 `gpu-import-rw-coherent=1`（默认）时，非合成器客户端可按标志为符合条件的表面请求 write-back inner-shareable RW 导入（`NativeAdrenoParamsImportRwCoherent = 128`），合成器扫描输出与 `ownerUncached` 表面被排除。
+- **已验证 WC 导入探测**：`BoMap` 支持 `NativeAdrenoMapFlagRequireUncached = 1`（`NativeAdrenoParamsImportUncachedProbe = 256`），仅在内核确认导入页为 `ownerUncached` 时返回成功，用户态据此跳过提交期冗余 `dc cvac`。
+- **两阶段无锁完成退休**：完成期 `dc civac` 在释放全局提交锁之后执行，并在执行窗口内阻断并发提交以保证跨 VM 别名安全与单环退休顺序。
+- **提交期清理跳过与调度钩子**：`gpu-impw-seed-skip` 默认设为 `2`（匹配 `cpu_tag` 与页范围时跳过合格读/写提交清理，保留完成期维护）。`NativeAdrenoPublish.cpp` 导出 `native_adreno_submit_count()`，并在非合成器提交路径调用弱引用 `sheng_sched_note_gpu_client_thread()` 通知调度器。
+
+完整的内核参数与回退设置见[启动参数](/zh/xnu/boot-arguments#gpu-driver-arguments)。
 
 调度恢复从最早未完成的 fence 开始重放。捕获到 SMMU 故障时，按故障作业策略恢复，并在复位前记录故障。每次失败切换累计一次超时。GPU trace 事件 70 保存恢复 fence、已完成前缀、重放数量、策略标志和 SMMU 寄存器。
 

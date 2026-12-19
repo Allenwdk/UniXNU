@@ -13,7 +13,7 @@
   <a href="https://x.com/UniXNU_new"><img alt="X" src="https://img.shields.io/badge/X-@UniXNU__new-000000?logo=x&logoColor=white"></a>
 </p>
 
-**本项目始终免费、自由、开源，且不分发 Apple 和任何厂商的私有二进制以合规。请不要通过盈利性质的网盘分发或销售预编译镜像。若您执意如此，请[参见](https://baidu.ma/?q=5a2k5YS/5oCO5LmI5Yqe55CG5oi35Y+j5pys)。**
+**本项目始终免费、自由、开源，遵循 BSD-2-Clause-Patent 协议，且不分发 Apple 或任何厂商的私有二进制与固件。请勿分发或销售包含受版权保护镜像的预编译包。**
 
 <p align="center">
   <a href="README.md">English</a> | 简体中文
@@ -21,33 +21,25 @@
 
 # UniXNU
 
-> **迁移通知：** 请按[迁移指南](https://unixnu.com/zh/porting/migration)更新设备仓库，接入共享 SoC 支持并统一组件名称。
+通过 UEFI 在非 Apple ARM64 硬件上运行 iOS 与 macOS。UniXNU 提供共享构建工具、OS 配置、XNU 补丁、UEFI 启动加载器和跨 SoC/设备可复用驱动组件。
 
-一个独立项目，通过 UEFI 在非 Apple ARM64 硬件上运行 iOS 与 macOS。UniXNU 类似 OpenCore，是通用的 UEFI 环境和驱动加载系统：通过统一的 UEFI 层加载设备所需的驱动并启动系统。
+- **GPU 主线**：[`Adreno740`](https://github.com/UniXNU/Adreno740) + [`NativeMetal`](https://github.com/UniXNU/NativeMetal)（直出 AIR -> NIR -> IR3 -> PM4）。旧 `AdrenoMetal` / `metal2vulkan` 已弃用（仅作 `--gpu-backend m2v` 回退）。
+- **页表配置**：默认采用 **16 KiB CPU + 4 KiB GPU** 混合页表（`CONFIG_XNU_ARM64_16K_PAGES=y`，`sheng` 默认），同时保留可选 **4 KiB CPU** 编译选项（`CONFIG_XNU_ARM64_16K_PAGES=n`）。
+- **文档**：[unixnu.com/zh/](https://unixnu.com/zh/)（[设备移植](https://unixnu.com/zh/porting/)、[构建与启动](https://unixnu.com/zh/building)）。
 
-UniXNU 为不同 SoC 和设备的移植提供共享构建工具、ARM64 支持、OS 配置和可复用组件。SoC 仓库提供公共平台支持，设备仓库提供板级配置和硬件集成。
-
-**🎉 News:** Adreno740 和 AdrenoMetal 实现 A740/SM8550 GPU 加速。详见 [Adreno 740 驱动文档](https://unixnu.com/zh/drivers/adreno740)。
-
-文档：[unixnu.com](https://unixnu.com/zh/)。从[移植设备](https://unixnu.com/zh/porting/)或[构建与启动](https://unixnu.com/zh/building)开始。
-
-## 仓库
+## 核心仓库
 
 | 仓库 | 内容 |
 | --- | --- |
-| [UniXNU](https://github.com/UniXNU/UniXNU) | 构建工具、组件目录、ARM64 支持、OS 配置、UEFI package、文档 |
-| [UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common) | SM8550 共享支持 |
-| [UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng) | 小米平板 6S Pro |
-| [uefi-sheng](https://github.com/UniXNU/uefi-sheng) | 小米平板 6S Pro 的 UEFI 固件 |
+| [UniXNU](https://github.com/UniXNU/UniXNU) | 构建工具、组件目录、ARM64 支持、OS 配置与文档站点 |
+| [NativeMetal](https://github.com/UniXNU/NativeMetal) | 主线原生 Metal 至 Adreno 740/750 GPU 驱动 |
+| [UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common) | SM8550 公共平台、DPU 9.0 与 IPC/AudioReach 组件 |
+| [UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng) | 小米平板 6S Pro（`sheng`）板级仓库 |
+| [uefi-sheng](https://github.com/UniXNU/uefi-sheng) | 小米平板 6S Pro UEFI 固件 |
+| [LLM-Docs](https://github.com/UniXNU/LLM-Docs) | 架构文档、性能基准与工程报告 |
 
-克隆时使用 `--recurse-submodules`。
-
-## 参与贡献
-
-见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-macOS 27 配置的内核补丁（union 根卷、4K 内核上的代码签名页、24 MHz 时基、实时与 mmap 修正、禁止执行）和 Data 种子里的账户设置参考了由 UniXNU 引导的 [macOS-DroidVM](https://github.com/Droid-VM/macOS-DroidVM)。
+请使用 `--recurse-submodules` 克隆。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证
 
-BSD-2-Clause-Patent，见 [LICENSE](LICENSE)。
+BSD-2-Clause-Patent，详见 [LICENSE](LICENSE)。macOS 27 配置参考了 [macOS-DroidVM](https://github.com/Droid-VM/macOS-DroidVM) 的内核补丁与 Data 种子方案。

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack the owner-built Adreno Metal plugin into a GPU addon file for the boot payload.
 
-  make-gpu-addon.py [--publish] [--no-daemon] [--prefix addons|GPUBundles] [--wallpaper DIR] [--wallpaper-floating DIR] [--prime-list FILE] [--pipeline-pack FILE] [--cache-export] [--debug-flags FLAGS] [--per-pass] OUTPUT
+  make-gpu-addon.py [--publish] [--no-daemon] [--allow-no-shader-cache] [--prefix addons|GPUBundles] [--wallpaper DIR] [--wallpaper-floating DIR] [--prime-list FILE] [--pipeline-pack FILE] [--cache-export] [--debug-flags FLAGS] [--per-pass] OUTPUT
 
 The files are the ones add-gpu-plugin-data.py stages into a Data seed, with the same paths below /private/var/ngpu and the same modes:
 addons/NativeAdrenoMetal.bundle/*, addons/NativeAdrenoMetal.publish (--publish),
@@ -115,6 +115,10 @@ def main():
         if not application.is_dir():
             if not allow_no_shader_cache:
                 sys.exit('Build the macOS Shader Cache app with the matching plugin')
+            job = dict(Label='org.unixnu.ShaderCache.register', RunAtLoad=False,
+                       ProgramArguments=['/usr/bin/true'])
+            files.append(('Library/LaunchAgents/org.unixnu.ShaderCache.register.plist', 0o644,
+                          plistlib.dumps(job, fmt=plistlib.FMT_XML)))
             application = None
     else:
         application = None

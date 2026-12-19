@@ -70,3 +70,11 @@
 	path = drivers/NativeMetal
 	url = https://github.com/Allenwdk/NativeMetal.git
 	branch = feat/a735-bringup
+
+[submodule "drivers/NativeIOA2Audio"]
+	path = drivers/NativeIOA2Audio
+	url = https://github.com/breezeczz/NativeIOA2Audio.git
+
+[submodule "drivers/QcomSdx70Baseband"]
+	path = drivers/QcomSdx70Baseband
+	url = https://github.com/UniXNU/QcomSdx70Baseband.git

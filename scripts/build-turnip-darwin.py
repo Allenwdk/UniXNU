@@ -44,7 +44,7 @@ if (OUT / 'build.ninja').exists():
     if configured_source != SOURCE.resolve():
         sys.exit('Turnip build source differs: configured %s, selected %s; preserve the existing build directory and configure a fresh one'
                  % (configured_source, SOURCE.resolve()))
-if not shutil.which('glslangValidator'):
+if not args.configure_only and not shutil.which('glslangValidator'):
     sys.exit('glslangValidator is required by the Vulkan runtime build (brew install glslang)')
 
 env = {k: v for k, v in os.environ.items() if not k.startswith(('IR3_', 'FD_MESA_', 'NIR_', 'MESA_SHADER_', 'TU_'))}

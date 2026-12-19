@@ -73,3 +73,17 @@
 ../../../../../patches/xnu-12377/arm64-hotpath-cache-idle.patch
 ../../../../../patches/xnu-12377/arm64-memorystatus-idle-warn.patch
 ../../../../../patches/xnu-12377/arm64-ui-critical-tg-ageout.patch
+../../../../../patches/xnu-12377/arm64-bcm2837-16k-option.patch
+../../../../../patches/xnu-12377/bindfs-stable-fsid-uuid-and-ls-store-persist.patch
+../../../../../patches/xnu-12377/native-wifi-association-event.patch
+../../../../../patches/xnu-12377/native-non-cprotect-compat.patch
+../../../../../patches/xnu-12377/native-ktrace-bg-policy.patch
+../../../../../patches/xnu-12377/arm64-connectivity-tg-isolation.patch
+../../../../../patches/xnu-12377/arm64-user-ssbs-default.patch
+../../../../../patches/xnu-12377/arm64-commpage-crypto-from-isar0.patch
+../../../../../patches/xnu-12377/necp-signing-id-without-appid.patch
+../../../../../patches/xnu-12377/iokit-platform-serial-string.patch
+../../../../../patches/xnu-12377/shutdown-initproc-fault-and-proc-rele-guard.patch
+../../../../../patches/xnu-12377/arm-save-panic-info-null-guard.patch
+../../../../../patches/xnu-12377/pe-nested-panic-null-info.patch
+../../../../../patches/xnu-12377/arm64-aff2-mpidr-and-16cpus.patch

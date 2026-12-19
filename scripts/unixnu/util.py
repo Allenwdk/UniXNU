@@ -60,7 +60,12 @@ def run(command, *, cwd=None, env=None, log_file=None, capture=False):
         with Path(log_file).open('w') as stream:
             result = subprocess.run(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
         if result.returncode:
-            tail = Path(log_file).read_text(errors='replace').splitlines()[-30:]
+            all_lines = Path(log_file).read_text(errors='replace').splitlines()
+            err_lines = [l for l in all_lines if ': error:' in l or 'fatal error:' in l or 'Undefined symbols' in l]
+            if err_lines:
+                print('== compiler/linker errors ==', file=sys.stderr)
+                print('\n'.join(err_lines[:60]), file=sys.stderr)
+            tail = all_lines[-100:]
             print('\n'.join(tail), file=sys.stderr)
             raise Error(f'{command[0]} failed ({result.returncode}); full log: {log_file}')
         return ''
@@ -89,9 +94,12 @@ def validate_clang_bin(directory):
         output = run([directory / name, '--version'], capture=True)
         match = re.search(r'\b(\d+\.\d+\.\d+)\b', output)
         versions.append(match.group(1) if match else '')
-    if not versions[0] or versions[0] != versions[1]:
+    majors = [value.split('.', 1)[0] if value else '' for value in versions]
+    if not majors[0] or majors[0] != majors[1]:
         raise Error(f'CLANGPDB requires matching LLVM and LLD releases (clang {versions[0]}, LLD {versions[1]}); '
                     'set CLANG_BIN to a directory containing matching clang, lld-link, llvm-lib and llvm-rc')
+    if versions[0] != versions[1]:
+        log(f'warning: CLANGPDB minor/patch version drift (clang {versions[0]}, LLD {versions[1]}); major release {majors[0]} matches')
     return str(directory) + '/'
 
 
