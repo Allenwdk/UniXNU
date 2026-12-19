@@ -16,7 +16,7 @@ dependencies = []
 source_files = ["ArmCpu.cpp", "ArmCpuSleep.h"]
 runtime_identifiers = ["ArmCpu.cpp", "org.blu-sharky.ArmCpu", "ArmCpu"]
 build_stage = "kernel"
-build = ["build-arm-driver.py", "ArmCpu"]
+build = ["use-prebuilt-armcpu.py", "ArmCpu"]
 outputs = ["build/armcpu/libArmCpu.a"]
 
 [[component]]
