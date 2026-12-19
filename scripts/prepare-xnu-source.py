@@ -153,4 +153,18 @@ if __name__ == '__main__':
     existing = json.loads(previous.read_text()) if previous.exists() else []
     by_name = {entry['name']: entry for entry in existing + restored}
     previous.write_text(json.dumps(list(by_name.values()), indent=2) + '\n')
+    # Apple clang accepts the fourth null-authentication argument on __ptrauth. Linux clang's
+    # compatible qualifier has at most three arguments, so normalize this private header macro
+    # before the Linux bootstrap and export-header passes consume it.
+    if os.uname().sysname == 'Linux':
+        needle = ', \"authenticates-null-values\")'
+        for path in Path('.cache/xnu-work').rglob('*'):
+            if not path.is_file() or path.suffix not in ('.h', '.c', '.cpp', '.inc'):
+                continue
+            try:
+                text = path.read_text()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if needle in text:
+                path.write_text(text.replace(needle, ')'))
     print(f'Restored {len(restored)} omitted public headers from Apple; blob hashes verified')

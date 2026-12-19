@@ -1,0 +1,81 @@
+# macOS patch paths for xnu-12377.121.6, one per line in application order.
+# Copied verbatim (entries and order) from UniXNU upstream's profiles/os/macos-27.3-26C5035r/patches/xnu/series
+# at upstream/feat/macos 6b24c06 ("fix(macos): Adreno740 leaves a working GPU alone in the stall handler");
+# the last upstream commit that touched that file is 5d81d62, blob 3315c9966970988ef0b77286092704a2e75d9831.
+# Only the header differs: this profile is uke's, not the sheng board's, so the four arch: entries below point
+# at the shared patches/xnu-12377/ and the 49 ../xnu-12377/ entries at this profile's own patches/xnu-12377/,
+# copied from the same commit. Do not add the arch series' shared Darwin-25 patches here (zzz-boot-progress
+# first of all): profiles/arch/arm64e/patches/xnu/series already carries them for this OS profile, and
+# patches.py:plan() rejects a patch that appears twice in the selected series.
+# No Darwin 26 XNU source is published yet; 26C5035r runs on xnu-12377 with the Darwin 26 system
+# calls and KPIs, the macOS machine options and the macOS kernel state added.
+# zzz-boot-progress.patch is dropped from this profile: it is the one patch of upstream's 27.3
+# series that collides with this board's series, at bsd/kern/bsd_init.c:778, against
+# offline-component-load-probes.patch which the arch layer already applies. It paints Apple's
+# boot progress bar, and this board has its own progress path (libBootProgress plus
+# zzzzz-video-console-*), so upstream's is the one to give up. Restoring it means regenerating
+# its bsd_init.c hunk against the patched tree.
+# arch:../../../patches/xnu-12377/zzz-boot-progress.patch
+arch:../../../patches/xnu-12377/darwin26-syscalls.patch
+arch:../../../patches/xnu-12377/darwin26-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-shared-region.patch
+../xnu-12377/macos-machine-config.patch
+../xnu-12377/macos-disable-ios-cs-enforcement.patch
+../xnu-12377/macos-target-kernel.patch
+../xnu-12377/macos-darwin26-kpi.patch
+../xnu-12377/macos-owner-data-firmlinks.patch
+../xnu-12377/macos-shared-region-size.patch
+../xnu-12377/macos-verbose-text-console.patch
+../xnu-12377/macos-user-address-space.patch
+# temporarily skipped on this core baseline: ../xnu-12377/macos-union-one-volume.patch
+../xnu-12377/macos-kqworkloop-limits.patch
+../xnu-12377/macos-exec-log.patch
+../xnu-12377/macos-apfs-boot-shim.patch
+../xnu-12377/macos-read-only-system-volume.patch
+../xnu-12377/macos-rw-held-report.patch
+../xnu-12377/macos-end-rename-swap.patch
+../xnu-12377/macos-service-port-derive-check.patch
+../xnu-12377/macos-gpu-bundles.patch
+../xnu-12377/macos-owner-root-authenticated-open.patch
+../xnu-12377/macos-hardware-volume.patch
+# temporarily skipped on this core baseline: ../xnu-12377/macos-droidvm-k27-parity.patch
+../xnu-12377/macos-app-cryptex.patch
+../xnu-12377/macos-vm-volume.patch
+../xnu-12377/macos-addon-sbin.patch
+../xnu-12377/window-memory-excluded-ranges.patch
+../xnu-12377/xnuconfig-macos-memorystatus-policy.patch
+../xnu-12377/xnuconfig-work-interval-counters.patch
+../xnu-12377/xnuconfig-timebase-trap-count.patch
+../xnu-12377/vfs-union-readdir-report.patch
+# temporarily skipped on this core baseline: ../xnu-12377/vfs-union-below-walk.patch
+../xnu-12377/vmwait-vnode-pager-peek-name.patch
+# temporarily skipped on this core baseline: ../xnu-12377/kperf-timebase-scale-no-division.patch
+../xnu-12377/kperf-static-if-builtin-args.patch
+../xnu-12377/cshash-native4k-stats.patch
+../xnu-12377/payload-boot-memory-report.patch
+../xnu-12377/payload-addon-release.patch
+../xnu-12377/cshash-native4k-parallel.patch
+../xnu-12377/gpubundle-system-extensions-view.patch
+# temporarily skipped on this core baseline: ../xnu-12377/timebase-user-scaled-read.patch
+# temporarily skipped on this core baseline: ../xnu-12377/cshash-native4k-lazy.patch
+../xnu-12377/gpucache-system-shader-cache-view.patch
+../xnu-12377/payload-radix-root-at-startup.patch
+# temporarily skipped on this core baseline: ../xnu-12377/cssha-digest-time.patch
+../xnu-12377/gpupool-device-pager-close.patch
+# temporarily skipped on this core baseline: ../xnu-12377/memwired-kc-segment-release.patch
+../xnu-12377/memwired-booter-size-accounting.patch
+# temporarily skipped on this core baseline: ../xnu-12377/memwired-cs-lazy-page-chunks.patch
+../xnu-12377/platform-error-name-address.patch
+../xnu-12377/window-outside-memory-adoption.patch
+../xnu-12377/contig-search-report.patch
+../xnu-12377/kmem-alloc-failure-report.patch
+# temporarily skipped on this core baseline: ../xnu-12377/macos-union-shutdown.patch
+../xnu-12377/macos-4k-zone-va-budget.patch
+# temporarily skipped on this core baseline: ../xnu-12377/cshash-signed-text-revalidation.patch
+# temporarily skipped on this core baseline: ../xnu-12377/cshash-compressed-text-revalidation.patch
+../xnu-12377/host-vm-stats-count-ratelimit.patch
+../xnu-12377/xnuconfig-macos-pageout-balance.patch
+../xnu-12377/switch-dyld-shared-region-lazy-cow.patch
+../xnu-12377/switch-memorystatus-clean-warn.patch
+../xnu-12377/xnuconfig-macos-idle-compressor.patch
+zzye-sheng-cpu-idle.patch

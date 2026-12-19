@@ -190,7 +190,7 @@ def main():
     build_log = (output / f'{mode}-build.log').read_text()
     require_link_phase(output / f'{mode}-obj/RELEASE_ARM64_BCM2837', options.lto,
                        result.returncode, build_log, output / f'{mode}-build.log')
-    stub_names = sorted(set(re.findall(r'^\s+"(_(?:native_[a-z0-9_]+|sheng_[a-z0-9_]+|boot_log_[a-z0-9_]+|boot_progress_[a-z0-9_]+|boot_cache_input_capture|uke_boot_stage(?:_bind|_unbind)?|cs_native4k_[a-z0-9_]+))"', build_log, re.M)))
+    stub_names = sorted(set(re.findall(r'^\s+"(_(?:native_[a-z0-9_]+|sheng_[a-z0-9_]+|boot_log_[a-z0-9_]+|boot_progress_[a-z0-9_]+|boot_cache_input_capture|uke_boot_stage(?:_bind|_unbind)?|uke_platform_sleep_ready|cs_native4k_[a-z0-9_]+))"', build_log, re.M)))
     if stub_names:
         (output / 'native-stubs.c').write_text(''.join(f'long {name[1:]};\n' for name in stub_names))   # the linker names carry the leading underscore
         iphoneos = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()

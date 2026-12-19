@@ -208,7 +208,9 @@ def build_archives(ctx, env):
             parts = [part.format(**replacements) for part in spec['build']]
             label = f'component-{spec["id"]}'
         else:
-            parts = shlex.split(entry)
+            raw_parts = shlex.split(entry)
+            replacements = {'tree': str(ctx.tree), 'component': '', 'out': str(ctx.work)}
+            parts = [part.format(**replacements) for part in raw_parts]
             label = f'archive-{index:02d}-{Path(parts[0]).stem}'
         executable = Path(parts[0])
         if executable.suffix in ('.py', '.sh'):
@@ -401,6 +403,12 @@ def prelink(ctx, adreno_abi=None):
     if getattr(ctx.args, 'skip_prelink', False):
         return stage_native(kernel, output, adreno_abi)
     log('kernel: prelink')
+    # arm64e ld64 records weak flat-namespace hooks as chained imports.  The
+    # prelinker needs a closed kernel image and the weak references must remain
+    # nullable, so bind those imports to this image before decoding its fixups.
+    weak_binder = ctx.tree / 'scripts/macho-self-bind-weak-imports.py'
+    if weak_binder.is_file():
+        run(['python3', weak_binder, kernel], cwd=ctx.tree, log_file=ctx.logs / 'kernel-weak-imports.log')
     cache = ctx.option('kernelcache', 'UNIXNU_KERNELCACHE') or (expand(ctx.tree / spec['kernelcache']) if spec.get('kernelcache') else None)
     if not cache:
         # Not given: take it from the IPSW (--ipsw PATH_OR_URL, or the url of board.toml [ipsw]).

@@ -220,6 +220,11 @@ def cmd_bootimg(ctx):
         ramdisk = expand(ctx.args.ramdisk)
     elif not ctx.args.ramdisk and payload.paths(ctx)[1].is_file():
         ramdisk = payload.paths(ctx)[1]
+        report = payload.paths(ctx)[2]
+        if report.is_file() and json.loads(report.read_text()).get('compression') == 'uefi':
+            transport = ramdisk.with_suffix('.uefi')
+            if transport.is_file():
+                ramdisk = transport
         log(f'ramdisk: {ramdisk} (use --ramdisk none for an empty one)')
     if ctx.args.ramdisk != 'none' and (not ctx.args.ramdisk or ramdisk.resolve() == payload.paths(ctx)[1].resolve()):
         payload.require_complete(ctx)

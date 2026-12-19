@@ -147,7 +147,10 @@ run(['xcrun', 'ar', 'rcs', archive, late, *binding_objects])
 # The kernel links libAdreno740.a; the staged class rides in it (its initializer is not in __mod_init_func).
 native = ROOT / 'build/adreno740/libAdreno740.a'
 if native.exists():
-    run(['xcrun', 'ar', 'rcs', native, late, *binding_objects])
+    # The component archive is universal (arm64e + arm64). GNU/LLVM ar cannot
+    # update a Mach-O fat archive in place, while cctools libtool preserves both
+    # slices and appends the staged objects to each compatible slice.
+    run(['xcrun', 'libtool', '-static', '-o', native, native, late, *binding_objects])
 (OUT / 'build-report.json').write_text(json.dumps(dict(
     # The header the source includes (#include "../AdrenoMetal/OriginalAcceleratorABI.h", beside the driver's own checkout).
     source_sha256={str(source.relative_to(ROOT)): sha(source),

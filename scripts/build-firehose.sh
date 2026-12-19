@@ -25,6 +25,18 @@ if p.read_text() != s:
     p.write_text(s)
 PY
 if [ "$(uname -s)" = Linux ]; then
+  # Linux clang accepts the standard three-argument __ptrauth qualifier. Apple clang accepts an
+  # additional null-authentication string used by this private header, so normalize that one macro
+  # in the generated fakeroot headers for the Linux cross-build.
+  python3 - <<'PYHDR'
+from pathlib import Path
+for header in Path(".cache/fakeroot/System/Library/Frameworks/Kernel.framework").rglob("base.h"):
+    header.chmod(0o644)
+    text = header.read_text()
+    text = text.replace('ptrauth_string_discriminator(type), "authenticates-null-values")',
+                        'ptrauth_string_discriminator(type))')
+    header.write_text(text)
+PYHDR
   # No Xcode: build the target as its xcconfig describes it. libfirehose_kernel is one source file and one
   # private header (installed through unifdef with COPY_HEADERS_UNIFDEF_FLAGS); symbols stay external, as
   # Xcode's GCC_SYMBOLS_PRIVATE_EXTERN=NO leaves them.

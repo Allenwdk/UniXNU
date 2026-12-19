@@ -31,7 +31,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from . import udif
+from . import profiles, udif
 from .ipsw import Ipsw
 from .util import Error, log, run, sha256_file, tool
 
@@ -83,6 +83,25 @@ def disk_blocks(dmg, size):
         subprocess.run(['hdiutil', 'detach', device], capture_output=True)
 
 
+def object_specs(ctx, spec):
+    """Keep board order and let explicit --object arguments replace named defaults."""
+    sources = {}
+    for item in spec.get('objects', []):
+        name = item['name']
+        if name in sources:
+            raise Error(f'[userdata] duplicate object {name}')
+        path = profiles.resolve_path(ctx, item['path'])
+        sources[name] = f'{name}={path}'
+    overrides = set()
+    for value in getattr(ctx.args, 'object', None) or []:
+        name = value.partition('=')[0]
+        if name in overrides:
+            raise Error(f'--object specified twice for {name}')
+        overrides.add(name)
+        sources[name] = value
+    return sources.values()
+
+
 def build(ctx, dry_run=False):
     log('userdata payload')
     spec = ctx.board.get('userdata')
@@ -117,7 +136,7 @@ def build(ctx, dry_run=False):
         layout.append((name, cursor, size))
         cursor += (size + MIB - 1) // MIB * MIB
     objects = []
-    for spec_text in getattr(ctx.args, 'object', None) or []:
+    for spec_text in object_specs(ctx, spec):
         name, sep, rest = spec_text.partition('=')
         file_text, _, skip_text = rest.partition(':')
         path = Path(file_text).expanduser()
