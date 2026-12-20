@@ -12,8 +12,10 @@
 
 ## 当前诊断包
 
-当前日志版恢复了 `-v`、`-enable_kprintf_spam` 和 `-uketextconsole`，内核 kprintf 会直接占用屏幕文本控制台，便于观察卡在三个色块之后的最后一个启动阶段。
+当前日志版保留 `-v`、`-enable_kprintf_spam` 和 `-uketextconsole`，内核 kprintf 会直接占用屏幕文本控制台，便于观察三个色块之后的启动阶段。
 
-同时启用了 `sheng-log=1` 的 userdata 持久日志。设备 fastboot 返回的 userdata 大小为 `0x1C20B00000`，按现有分区起点 `2961408` 计算，当前分区尾部为 `32455423`。日志环使用最后 8192 个 4K 块，也就是 LBA `32447232..32455423`。旧的 256G 尾地址没有继续使用。此窗口位于 userdata 尾部，写入前应确认该尾部没有另一个需要保留的文件系统数据结构。
+持久日志同时开启 `sheng-log=1` 与 `log=1`：`CONFIG_XNU_SOURCE_STORAGE=y` 下实际生效的是 `drivers/ShengUfs/NativeUfs.cpp`（`log=1` 开启日志窗口，基于 `gStoreGeometry` 自动取 userdata 末尾 8192 个 4K 块），不链接 `package/UfsLog.cpp`，因此不再携带无效的 `uke-log-first`/`uke-log-last`（同时节省 45 字节命令行空间）。
 
-本次重新生成的产物位于 `UniXNU/out/uke/macos-27.3-uke/uke-macos/release/`，SHA-256 记录在同目录的 `SHA256SUMS`。本机完成了 payload、boot.img 和 vendor_boot.img 的结构打包检查，尚未对这一版日志包进行新的实机启动验证。
+已恢复此前被误删的 `use_contiguous_hint=0`（避免 `arm_vm_page_granular_helper()` 在 `kva_active` 时触发 `ARM_PTE_HINT` 断言 panic）和 `uke-stall-off=1`（避免早期等待触发 `uke-stall-probe` 误报 panic）；`edge-prime-cpu=7` 由 `patches/xnu-12377/macos/sheng-edge-prime-cpu.patch` 默认提供，省略以保持总命令行长度在 1000 字节上限内（当前 994 字节）。
+
+本次重新生成的产物位于 `UniXNU/out/uke/macos-27.3-uke/uke-macos/release/`，SHA-256 记录在同目录的 `SHA256SUMS`。本机完成了 payload、boot.img 和 vendor_boot.img 的结构打包检查，尚未对这一版进行新的实机启动验证。
