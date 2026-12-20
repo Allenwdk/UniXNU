@@ -10,9 +10,9 @@
 
 - 将 UkeBootMemoryDxe 的解压容量改为 `0x0C000000`，目标范围为 `0xA8000000..0xB4000000`。
 - 以已在 Uke 实机启动过的固定 12 GiB MemoryMapLib 为基线，回退后续动态高端内存映射改动。这样避免新 FD 在 ABL 早期阶段失败，同时保留 192 MiB handoff 区间所在的 256 MiB 保留窗。
-- 新 FD 已编译，SHA-256 为 `916b3069777f3bf6b9e95050e2fb181a6d01982cf24cfc36ae1131c42f8c9d6f`。
+- 新 FD 已编译，SHA-256 为 `f0fd156c0f65f2b42f626dc9296a553c63bf82935f26feeee4bb0c1250095aa5`。
 - 新 boot shim 已重新打包，`flash/boot.img` 解压后包含 192 字节 BootShim、上述 FD 和 475,556 字节 DTB。当前 vendor_boot 保持 192 MiB payload，SHA-256 为 `2d898e61b795e5d55c40fcc10f5901b367cb1c49847e6b161ead3dbae711e6a2`。
 
 ## 实机状态
 
-已向 `boot_a`、`vendor_boot_a`、`boot_b`、`vendor_boot_b` 写入新镜像，设置 A 槽并重启。刷写命令全部返回 `OKAY`。USB 当前未重新枚举，最终屏幕状态待设备反馈确认。
+第一版修复已向 `boot_a`、`vendor_boot_a`、`boot_b`、`vendor_boot_b` 写入并返回 `OKAY`，随后设置 A 槽重启。同步 192 MiB 保留范围后的第二版 boot shim 已生成，等待设备重新进入 fastboot 后刷入。
