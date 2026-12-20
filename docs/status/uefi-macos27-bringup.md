@@ -13,6 +13,10 @@
 - 新 FD 已编译，SHA-256 为 `f0fd156c0f65f2b42f626dc9296a553c63bf82935f26feeee4bb0c1250095aa5`。
 - 新 boot shim 已重新打包，`flash/boot.img` 解压后包含 192 字节 BootShim、上述 FD 和 475,556 字节 DTB。当前 vendor_boot 保持 192 MiB payload，SHA-256 为 `2d898e61b795e5d55c40fcc10f5901b367cb1c49847e6b161ead3dbae711e6a2`。
 
+## 后续修正
+
+第一次 192 MiB 修复后仍无入口，继续检查发现两处 UkeBootMemoryDxe 拒绝条件。ABL 源 ramdisk 可能以 `SystemMemory` GCD 描述交接，已允许完整覆盖源区的 `SystemMemory`。原先的源区与目标区判断把所有低于 `0xB4000000` 的源地址误判为重叠，已改为标准区间相交判断。最终 FD 为 `6e063efd2780d899735466736af8fa92999c002057f36129c3fc94a14baf0340`，boot shim 为 `627221fb2aa0e7ae6f575427593bf9b4d2f96934b475c3673d1fcff419f06e5c`。
+
 ## 实机状态
 
 第一版修复已向 `boot_a`、`vendor_boot_a`、`boot_b`、`vendor_boot_b` 写入并返回 `OKAY`，随后设置 A 槽重启。同步 192 MiB 保留范围后的第二版 boot shim 已生成，等待设备重新进入 fastboot 后刷入。
