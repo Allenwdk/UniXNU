@@ -35,7 +35,11 @@
    - `UniXNU-uke/package/LegacyDisplayProbe.cpp`：调用 `minimal_appleacm_probe()` 与 `minimal_applesep_probe()`。
    - `UniXNU-uke/board.toml`（`kernel_args` 共 980 B ≤ 1000 B）开启 `acm=3 sep=3`，并移除 `BootWatchdogPolicy.c` 内置 `acm_fastsim=1`。
 
-## 已知限制
+## 已知限制与用户态配置
 
-- **`ODRecordChangePassword` / `passwd` / 新建管理员用户写入初始密码失败（`0xe00002c7`）**：管理员账户在系统无 `SecureToken` 用户时，macOS 27.3 `opendirectoryd` 会强制尝试创建首个 SecureToken/LocalPolicy AKS verifier（`Failed creating new AKS verifier: 0xe00002c7` → `ODErrorCredentialsOperationFailed`）。上游 `UniXNU-sheng`、`macOS-ForUke`（`54fe9c7`）及 `TongHuaQWQ/MinimalAppleSEP`（`2662e83`）均未实现该 verifier 创建；目前设备端提供 `/Users/unixnu/set-shadowhash.rb` 用于本地无回显更新 `ShadowHashData`。
+- **改密 / 新建管理员账户（`0xe00002c7`）**：管理员账户默认被 `opendirectoryd` 判定为 `eligible for SecureToken`，在系统无 SecureToken 用户时会强制调用 AKS 创建 verifier（返回 `0xe00002c7`）。上游 `UniXNU-sheng`、`macOS-ForUke`（`54fe9c7`）及 `TongHuaQWQ/MinimalAppleSEP`（`2662e83`）均未实现该 verifier 创建。实机已验证在账户上执行以下命令后即可消除报错并正常改密（`Record ... is not eligible for SecureToken: SecureToken is blocked in AuthenticationAuthority`）：
+  ```sh
+  sudo dscl . -append /Users/<username> AuthenticationAuthority ";DisabledTags;SecureToken"
+  ```
+  注：`macOS-ForUke` 提到的 `uke-sep-tool` / `com.uke.sep-sync`（改密后自动将 OpenDirectory 哈希热同步到 `MinimalAppleSEP` keybag 3）尚未同步到其公开仓库。
 - **可选后续优化**：参考 `reference/ShengUfs/NativeUfs.cpp` 将 `native_ufs_store_readv` 升级为并发 `hostReadRuns`，并评估合并 `macOS-ForUke` 的 `sel=31 (aks_get_configuration)`（`aksstate-pr4-code.patch`）以支持“锁定屏幕”设置页。
