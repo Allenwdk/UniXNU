@@ -10,6 +10,10 @@
 
 系统卷、SystemOS、App 和三份 VerifiedRoot 表来自 26C5035r IPSW。Data 种子卷 UUID 为 `BB2462E2-040E-4F82-9C69-CACB7A872551`。GPU addon 使用 NativeMetal A732 公开 CI 产物，并与 Uke 内核归档配套。boot 和 vendor_boot 当前均小于设备的 96 MiB 分区上限。
 
-## 限制
+## 当前诊断包
 
-当前只完成主机侧打包和结构检查，尚未在实机启动。因此不能把本包描述为已验证可启动。设备保持只读。
+当前日志版恢复了 `-v`、`-enable_kprintf_spam` 和 `-uketextconsole`，内核 kprintf 会直接占用屏幕文本控制台，便于观察卡在三个色块之后的最后一个启动阶段。
+
+同时启用了 `sheng-log=1` 的 userdata 持久日志。设备 fastboot 返回的 userdata 大小为 `0x1C20B00000`，按现有分区起点 `2961408` 计算，当前分区尾部为 `32455423`。日志环使用最后 8192 个 4K 块，也就是 LBA `32447232..32455423`。旧的 256G 尾地址没有继续使用。此窗口位于 userdata 尾部，写入前应确认该尾部没有另一个需要保留的文件系统数据结构。
+
+本次重新生成的产物位于 `UniXNU/out/uke/macos-27.3-uke/uke-macos/release/`，SHA-256 记录在同目录的 `SHA256SUMS`。本机完成了 payload、boot.img 和 vendor_boot.img 的结构打包检查，尚未对这一版日志包进行新的实机启动验证。
